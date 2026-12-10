@@ -1,0 +1,1560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-training Field Notes</title>
+<meta name="description" content="Pre-training a large language model, taken apart with numbers, maths and small experiments.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:ital,wght@0,400;0,600;1,400&family=Martian+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* Plan: a field notebook read beside its instruments. Bookish serif for prose, wide mono for every number and label.
+   One long page with a sticky chapter rail; figures sit on panels; blue marks the quantity the reader controls. */
+:root{--paper:#eef1f0;--panel:#fff;--ink:#121a20;--muted:#55626b;--rule:#d2d9d7;--accent:#1a62bd;--tint:#e2eaf5;
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--grid:#e7e7e7;--axis:#c2c2c2;--good:#0aac23;--bad:#dc3c3d;
+--serif:"Literata",Georgia,"Times New Roman",serif;--mono:"Martian Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--paper:#0f1316;--panel:#171c20;--ink:#e8edf0;--muted:#98a4ad;--rule:#2a3238;--accent:#6aaaf5;--tint:#1b2836;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--grid:#262d32;--axis:#4a545c}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#0f1316;--panel:#171c20;--ink:#e8edf0;--muted:#98a4ad;--rule:#2a3238;--accent:#6aaaf5;--tint:#1b2836;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--grid:#262d32;--axis:#4a545c}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.62 var(--serif);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+h1,h2,h3{font-family:var(--serif);font-weight:600;text-wrap:balance;line-height:1.15;margin:0}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.rail{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--paper) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--rule)}
+.rail .wrap{display:flex;gap:4px;align-items:center;overflow-x:auto;scrollbar-width:none;padding-top:8px;padding-bottom:8px}
+.rail .wrap::-webkit-scrollbar{display:none}
+.rail a{flex:none;font:400 11.5px/1 var(--mono);letter-spacing:.02em;color:var(--muted);text-decoration:none;padding:8px 10px;border-radius:4px;white-space:nowrap}
+.rail a:hover{color:var(--ink);background:var(--tint)}
+.rail a[aria-current="true"]{color:var(--ink);background:var(--panel);box-shadow:inset 0 0 0 1px var(--rule)}
+.rail .home{color:var(--ink);font-weight:600;padding-left:0}
+</style>
+<nav class="rail" aria-label="Chapters"><div class="wrap">
+<a class="home" href="#top">Field Notes</a>
+<a href="#run">1 The run</a>
+<a href="#optimisers">2 Optimisers</a>
+<a href="#schedule">3 Learning rate</a>
+<a href="#stability">4 Stability</a>
+<a href="#router">5 MoE router</a>
+<a href="#sharding">6 Sharding</a>
+<a href="#experiments">7 Experiments</a>
+<a href="#next">Next</a>
+</div></nav>
+
+<style>
+.eyebrow{font:400 11.5px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0}
+.prose{max-width:68ch}.prose p{margin:0 0 1em}.prose ul{margin:0 0 1em;padding-left:1.2em}.prose li{margin:.25em 0}
+.chapter{padding:72px 0 24px;border-top:1px solid var(--rule)}
+.chapter header{display:grid;gap:12px;margin-bottom:26px}
+.keynum{font:600 clamp(2rem,6.2vw,4rem)/1 var(--mono);letter-spacing:-.03em;margin:6px 0 0}
+.keynum sup{font-size:.5em;vertical-align:.8em;line-height:0;letter-spacing:0}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:3px 0;margin:.7em 0}
+.fig.wide{overflow-x:auto}.fig.wide svg{min-width:560px}
+.keynum small{display:block;font:400 11.5px/1.5 var(--mono);letter-spacing:.06em;color:var(--muted);text-transform:uppercase;margin-top:12px}
+h2{font-size:clamp(1.6rem,3.4vw,2.3rem)}
+h3{font-size:1.22rem;margin:46px 0 12px}
+.fig{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:18px;margin:22px 0}
+.fig figcaption,.cap{font-size:14.5px;line-height:1.5;color:var(--muted);margin-top:12px;max-width:74ch}
+.fig h4{font:600 12.5px/1.4 var(--mono);margin:0 0 12px}
+.ctl{display:flex;flex-wrap:wrap;gap:14px 26px;align-items:end;margin:0 0 14px}
+.ctl label{display:grid;gap:6px;font:400 11.5px/1.3 var(--mono);color:var(--muted);flex:1 1 170px;max-width:280px}
+.ctl output{color:var(--ink);font-weight:600}
+input[type=range]{accent-color:var(--s1);width:100%;margin:0}
+input[type=number],input[type=text],select{font:400 14px/1.2 var(--mono);color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:8px 9px;width:100%}
+button{font:600 12px/1 var(--mono);color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:9px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button[aria-pressed="true"]{background:var(--tint);border-color:var(--accent)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.math{background:var(--tint);border-left:3px solid var(--accent);border-radius:0 6px 6px 0;padding:16px 20px;margin:22px 0;max-width:78ch;overflow-x:auto}
+.math h4{font:600 11.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;margin:0 0 8px;color:var(--muted)}
+.math p{margin:0 0 .7em}.math p:last-child{margin:0}
+.atscale{font-size:15.5px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:12px 0;margin:22px 0;max-width:78ch}
+.atscale b{font:600 11.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:8px}
+.src{font:400 10.5px/1 var(--mono);vertical-align:2px;text-decoration:none;border:1px solid var(--rule);border-radius:3px;padding:1px 4px;margin-left:2px;color:var(--muted);white-space:nowrap}
+.read{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px}
+.read div{font:400 11.5px/1.4 var(--mono);color:var(--muted)}
+.read b{display:block;font:600 17px/1.3 var(--mono);color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;align-items:start}.two>*{min-width:0}
+code,.mono{font-family:var(--mono);font-size:.84em}
+.chart{position:relative}.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text,.dia text{font:400 10.5px var(--mono);fill:var(--muted)}.chart .halo{paint-order:stroke;stroke:var(--panel);stroke-width:5px;stroke-linejoin:round}.chart .lbl,.dia .lbl{fill:var(--ink)}
+.g-grid{stroke:var(--grid);stroke-width:1}.g-axis{stroke:var(--axis);stroke-width:1}
+.ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.s1{stroke:var(--s1)}.s2{stroke:var(--s2)}.s3{stroke:var(--s3)}.s4{stroke:var(--s4)}.sm{stroke:var(--muted)}
+.f1{fill:var(--s1)}.f2{fill:var(--s2)}.f3{fill:var(--s3)}.f4{fill:var(--s4)}.fm{fill:var(--muted)}
+.thin{stroke-width:1.25;opacity:.6}.dot{stroke:var(--panel);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font:400 11.5px/1.4 var(--mono);color:var(--muted);margin-bottom:8px}
+.legend i{display:inline-block;width:14px;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.legend i.box{height:10px;border:0;border-radius:2px;width:10px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);font:400 11px/1.5 var(--mono);padding:7px 9px;border-radius:4px;white-space:nowrap;z-index:5;transform:translate(-50%,-100%);margin-top:-10px}
+.tip b{font-weight:600}.tip i{display:inline-block;width:10px;border-top:2px solid;vertical-align:middle;margin-right:6px}
+details.tbl{margin-top:8px;font:400 11.5px/1.4 var(--mono);color:var(--muted)}details.tbl summary{cursor:pointer;width:max-content}
+details.tbl div{overflow-x:auto}details.tbl table{border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}
+.hero{padding:54px 0 44px}
+.hero h1{font-size:clamp(2.1rem,5.4vw,3.9rem);letter-spacing:-.015em;max-width:20ch;margin:14px 0 18px}
+.hero .lede{font-size:1.14rem;max-width:62ch;margin:0}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px;margin-top:30px;align-items:stretch}
+.hero-grid .fig{margin:0}
+@media (max-width:900px){.hero-grid{grid-template-columns:minmax(0,1fr)}}
+.recipe{font:400 11.5px/1.5 var(--mono);margin:0;display:grid;grid-template-columns:max-content 1fr;gap:9px 16px}
+.recipe dt{color:var(--muted)}.recipe dd{margin:0}
+.assumes{font-size:15px;color:var(--muted);max-width:70ch;margin:22px 0 0}
+</style>
+<header class="hero" id="top"><div class="wrap">
+<p class="eyebrow">Field notes · Part 1 of 2 · Pre-training</p>
+<h1>A pre-training run is one recipe, held steady for two months.</h1>
+<p class="lede">These notes take one published run apart: what the optimiser does, why the learning rate has that shape, what keeps 61 layers stable, how a mixture of experts stays balanced, and how 671 billion parameters fit on 2,048 GPUs. Each chapter ends in an experiment small enough for a laptop.</p>
+<div class="hero-grid">
+<figure class="fig">
+<h4>DeepSeek-V3: the whole run on one axis</h4>
+<div class="chart" id="fig-run"></div>
+<figcaption>Learning rate and batch size against tokens seen, as given in the DeepSeek-V3 report.<a class="src" href="#sources">V3</a> The warm-up lasts 2,000 steps, too short to see at this scale. The report does not give the shape of the batch ramp; it is drawn linear.</figcaption>
+</figure>
+<figure class="fig" aria-label="The recipe of the run">
+<h4>The recipe</h4>
+<dl class="recipe">
+<dt>objective</dt><dd>next-token cross-entropy</dd>
+<dt>model</dt><dd>671B total · 37B active · 61 layers · width 7,168</dd>
+<dt>experts</dt><dd>256 routed + 1 shared per layer · 8 active per token</dd>
+<dt>context</dt><dd>4K tokens, then 32K and 128K at the end</dd>
+<dt>data</dt><dd>14.8T tokens · batch 3,072 → 15,360 sequences</dd>
+<dt>optimiser</dt><dd>AdamW · β = (0.9, 0.95) · decay 0.1 · clip 1.0</dd>
+<dt>learning rate</dt><dd>2.2e-4 peak · 2K warm-up steps · cosine to 2.2e-5</dd>
+<dt>precision</dt><dd>FP8 matmuls · FP32 master weights · BF16 moments</dd>
+<dt>layout</dt><dd>16-way pipeline · 64-way expert · ZeRO-1 data parallel</dd>
+<dt>hardware</dt><dd>2,048 H800 · under two months · 2.66M GPU-hours</dd>
+</dl>
+</figure>
+</div>
+<p class="assumes">Written for a reader who knows backpropagation, SGD and cross-entropy but has not trained a language model at scale. Sourced numbers carry a tag such as <a class="src" href="#sources">V3</a>; everything computed on this page says so.</p>
+</div></header>
+
+<section class="chapter" id="run"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 1 · The run in numbers</p>
+<p class="keynum">≈ 243,000<small>optimiser updates in the whole run</small></p>
+<h2>Four ratios fix the scale</h2>
+</header>
+<div class="prose">
+<p>Supervised fine-tuning and pre-training are the same loop: a batch of token sequences goes forward, the cross-entropy of each next token comes back, the optimiser takes one step. Pre-training differs only in size, and four ratios pin that size down.</p>
+<ul>
+<li><b>Tokens per update.</b> Batch × context = 15,360 × 4,096 ≈ 63 million tokens. Kimi K2 held a constant 67 million.<a class="src" href="#sources">K2</a></li>
+<li><b>Updates.</b> 14.8T tokens at that batch is 235,000 updates; the smaller batches at the start bring it to about 243,000. A corpus this size is typically read about once.</li>
+<li><b>Compute.</b> About \(6ND\) floating-point operations for \(N\) active parameters and \(D\) tokens. For a mixture of experts \(N\) is the 37B a token touches, not the 671B stored: \(6 \times 37\text{B} \times 14.8\text{T} \approx 3.3\times10^{24}\).</li>
+<li><b>Throughput.</b> The run reports 2.664M GPU-hours for pre-training.<a class="src" href="#sources">V3</a> Dividing gives 343 TFLOP/s achieved per H800.</li>
+</ul>
+</div>
+<figure class="fig">
+<h4>How long does a run take?</h4>
+<div class="ctl">
+<label>Active parameters (billions)<input type="number" id="c1-n" value="37" min="0.01" step="0.1"></label>
+<label>Tokens (trillions)<input type="number" id="c1-d" value="14.8" min="0.001" step="0.1"></label>
+<label>GPUs<input type="number" id="c1-g" value="2048" min="1" step="1"></label>
+<label>Achieved TFLOP/s per GPU<input type="number" id="c1-r" value="343" min="1" step="1"></label>
+<label>Tokens per update, run average (millions)<input type="number" id="c1-b" value="61" min="0.01" step="0.1"></label>
+</div>
+<div class="btns" role="group" aria-label="Presets">
+<button type="button" data-c1="v3">DeepSeek-V3 as reported</button>
+<button type="button" data-c1="k2">Kimi K2 tokens on 256 GB300</button>
+</div>
+<div class="read" aria-live="polite">
+<div>Total compute<b id="c1-flops">–</b></div>
+<div>Wall-clock<b id="c1-days">–</b></div>
+<div>GPU-hours<b id="c1-gpuh">–</b></div>
+<div>Updates<b id="c1-steps">–</b></div>
+</div>
+<figcaption id="c1-note">The first preset reproduces the report: 2,048 GPUs and under two months. The second is a what-if: K2's 15.5T tokens and 32.6B active parameters<a class="src" href="#sources">K2</a> at the 1,051 TFLOP/s per GPU that NVIDIA measured for K2 on 256 GB300 GPUs.<a class="src" href="#sources">NV</a> Moonshot has not published its own cluster.</figcaption>
+</figure>
+<div class="math">
+<h4>Where 6ND comes from</h4>
+<p>A layer \(y = Wx\) with \(n\) weights costs \(n\) multiply-adds, so \(2n\) FLOPs per token going forward. Going back, the layer computes two products of the same size, \(\partial L/\partial x = W^\top \delta\) and \(\partial L/\partial W = \delta x^\top\), so \(4n\). Summed over layers, \(6N\) per token.</p>
+<p>The rule ignores attention's own arithmetic and the embedding lookups, which is a small error at a 4K context. It counts only arithmetic that was needed: the gap between 343 TFLOP/s and the card's peak is the utilisation.</p>
+</div>
+</div></section>
+
+<section class="chapter" id="optimisers"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 2 · Optimisers</p>
+<p class="keynum">β₂ = 0.95<small>DeepSeek-V3's setting: Adam remembers gradient size for about 20 steps</small></p>
+<h2>AdamW, then Muon</h2>
+</header>
+
+<h3>What per-parameter scaling buys</h3>
+<div class="prose">
+<p>SGD steps along the gradient, \(\theta \leftarrow \theta - \eta g\). On a loss whose curvature differs by a factor \(\kappa\) between two directions, the steep one caps the learning rate (\(\eta \lt 2/\kappa\) below), so the flat one needs on the order of \(\kappa\) steps. Adam divides each coordinate's step by a running estimate of that coordinate's gradient size. When steep and flat line up with the coordinate axes, \(\kappa\) drops out entirely.</p>
+</div>
+<figure class="fig">
+<h4>SGD and Adam on one valley</h4>
+<div class="ctl">
+<label>Curvature ratio κ <output id="race-k-o">100</output><input type="range" id="race-k" min="2" max="300" step="1" value="100"></label>
+<label>Valley rotated by <output id="race-deg-o">0°</output><input type="range" id="race-deg" min="0" max="45" step="1" value="0"></label>
+</div>
+<div class="two">
+<div class="chart dia" id="fig-race"></div>
+<div class="chart" id="fig-race-loss"></div>
+</div>
+<figcaption>\(f(p)=\tfrac12 p^\top A p\) with curvatures 1 and κ, 200 steps. SGD runs at 1.5/κ (it diverges at 2/κ), Adam at 0.15 decaying linearly to zero. At 0° Adam's path is identical for every κ. Rotate the valley and Adam slows, because it normalises coordinates and the valley no longer follows them.</figcaption>
+</figure>
+<div class="prose">
+<p>Two things carry over from the toy. A network has a different gradient scale in every layer, and per-coordinate normalisation removes them all with one learning rate, which is a large part of why Adam displaced SGD for transformers. And the normalisation is tied to the coordinate axes. Nothing makes the individual entries of a weight matrix its natural directions. Muon starts from that.</p>
+</div>
+
+<h3>Adam on one coordinate</h3>
+<div class="math">
+<h4>The update</h4>
+<p>\[ m_t = \beta_1 m_{t-1} + (1-\beta_1)\,g_t, \qquad v_t = \beta_2 v_{t-1} + (1-\beta_2)\,g_t^2 \]</p>
+<p>\[ \hat m_t = \frac{m_t}{1-\beta_1^{\,t}}, \qquad \hat v_t = \frac{v_t}{1-\beta_2^{\,t}}, \qquad \theta_t = \theta_{t-1} - \eta\,\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} \]</p>
+</div>
+<div class="prose">
+<ul>
+<li><b>Memory.</b> \(m\) averages over about \(1/(1-\beta_1) = 10\) steps. \(v\) averages over \(1/(1-\beta_2)\): 20 steps at 0.95, 1,000 at PyTorch's default of 0.999.</li>
+<li><b>Bias correction.</b> Both averages start at zero, so \(\mathbb E[m_t] = (1-\beta_1^{\,t})\,\mu\). Dividing by \(1-\beta_1^{\,t}\) removes the bias. At \(t=1\) it leaves \(\hat m/\sqrt{\hat v} = g/|g|\): the first step moves every parameter by exactly \(\eta\), whatever its gradient.</li>
+<li><b>Step size.</b> For a gradient with mean \(\mu\) and noise \(\sigma\), the step is about \(\eta\,\mu/\sqrt{\mu^2+\sigma^2}\). It never exceeds \(\eta\). A consistent gradient gets the full step; pure noise gets almost none.</li>
+</ul>
+</div>
+<figure class="fig">
+<h4>One coordinate, 200 steps</h4>
+<div class="ctl">
+<label>Signal-to-noise μ/σ <output id="ad-snr-o">0.5</output><input type="range" id="ad-snr" min="0" max="3" step="0.05" value="0.5"></label>
+<label>β₁ <output id="ad-b1-o">0.9</output><input type="range" id="ad-b1" min="0" max="0.98" step="0.01" value="0.9"></label>
+<label>β₂ <output id="ad-b2-o">0.95</output><input type="range" id="ad-b2" min="0.5" max="0.999" step="0.001" value="0.95"></label>
+</div>
+<div class="chart" id="fig-adam"></div>
+<div class="read" aria-live="polite">
+<div>Mean step ÷ η, measured<b id="ad-meas">–</b></div>
+<div>μ / √(μ² + σ²)<b id="ad-pred">–</b></div>
+</div>
+<figcaption>Gradients are drawn as μ plus unit Gaussian noise. The step taken is the blue line divided by the orange one.</figcaption>
+</figure>
+
+<h3>The W: weight decay outside the normaliser</h3>
+<div class="prose">
+<p>Weight decay shrinks every weight a little each step. Written into the loss as \(\tfrac{\lambda}{2}\|\theta\|^2\), it adds \(\lambda\theta\) to the gradient, and Adam then divides it by \(\sqrt{\hat v}\) like everything else. A weight with large gradients is barely decayed; one with tiny gradients is decayed hard. AdamW moves the shrink outside:</p>
+</div>
+<div class="math">
+<h4>AdamW</h4>
+<p>\[ \theta_t = \theta_{t-1} - \eta\left(\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} + \lambda\,\theta_{t-1}\right) \]</p>
+<p>Every weight shrinks by the same fraction \(\eta\lambda\) per step. The timescale is \(1/(\eta\lambda)\) steps: at DeepSeek-V3's peak, \(1/(2.2\times10^{-4}\times0.1) \approx 45{,}000\) steps, about a fifth of the run.</p>
+</div>
+<figure class="fig">
+<h4>How hard a weight is decayed, by the size of its gradients</h4>
+<div class="chart" id="fig-decay"></div>
+<figcaption>Shrink per step in units of \(\eta\lambda\). With L2 inside Adam the shrink is \(\eta\lambda\theta/\sqrt{\hat v}\), so it scales as one over the weight's gradient RMS (taking \(\lambda\theta\) small beside the gradient). AdamW is flat.</figcaption>
+</figure>
+
+<h3>Muon: normalise the matrix, not its entries</h3>
+<div class="prose">
+<p>Adam treats a weight matrix as a bag of numbers. Muon treats it as a matrix. For each hidden weight matrix it takes the momentum \(B\) and replaces it with the nearest matrix whose singular values are all 1:</p>
+</div>
+<div class="math">
+<h4>The idea</h4>
+<p>\[ B = U\Sigma V^\top \;\longrightarrow\; O = UV^\top, \qquad W \leftarrow W - \eta\,(s\,O + \lambda W) \]</p>
+<p>Steepest descent depends on how the step is measured. Minimise \(\langle G,\Delta\rangle\) subject to \(\|\Delta\|\le 1\):</p>
+<p>Frobenius norm gives \(\Delta = -G/\|G\|_F\), which is SGD. Largest entry gives \(\Delta = -\operatorname{sign}(G)\), which is Adam with its averages switched off. Spectral norm gives \(\Delta = -UV^\top\), which is Muon; the decrease it buys is the nuclear norm \(\|G\|_* = \sum_i \sigma_i\), the dual of the spectral norm.</p>
+<p>The spectral norm is the natural size for a linear layer: \(\|\Delta W\,x\|_2 \le \|\Delta W\|_{\mathrm{op}}\,\|x\|_2\), so bounding it bounds how far any activation can move in one step.</p>
+</div>
+<figure class="fig">
+<h4>What orthogonalising does to an update</h4>
+<div class="ctl">
+<label>Newton–Schulz iterations <output id="mu-k-o">5</output><input type="range" id="mu-k" min="0" max="5" step="1" value="5"></label>
+<label>Left: condition number of B <output id="mu-cond-o">12</output><input type="range" id="mu-cond" min="0" max="2" step="0.02" value="1.08"></label>
+<label>Right: spectrum decay p <output id="mu-p-o">1.0</output><input type="range" id="mu-p" min="0.2" max="2.5" step="0.05" value="1"></label>
+</div>
+<div class="two">
+<div class="chart dia" id="fig-ellipse"></div>
+<div class="chart" id="fig-spec"></div>
+</div>
+<figcaption>Left: a 2×2 momentum matrix maps the unit circle to an ellipse whose long axis is where the gradient mostly points. Each iteration fattens the short axis until every direction gets a similar step; drag the first slider back to 0 to watch it. The values land in a band around 1, not on it. Right: sixteen singular values of a synthetic matrix, \(\sigma_i \propto i^{-p}\), before and after. Synthetic spectra, real iteration.</figcaption>
+</figure>
+<div class="prose">
+<p>No SVD is computed. Scale \(B\) to Frobenius norm 1, so that every singular value is at most 1, then apply an odd matrix polynomial five times. The singular vectors never change. Each singular value simply follows a scalar map.</p>
+</div>
+<div class="math">
+<h4>Newton–Schulz, and the full step</h4>
+<p>\[ X_0 = \frac{\tilde B}{\|\tilde B\|_F}, \qquad X_{k+1} = aX_k + b\,(X_kX_k^\top)X_k + c\,(X_kX_k^\top)^2X_k \]</p>
+<p>\[ \text{so each singular value follows}\quad \sigma \mapsto a\sigma + b\sigma^3 + c\sigma^5 \]</p>
+<p>with \((a,b,c) = (3.4445,\,-4.7750,\,2.0315)\).<a class="src" href="#sources">Muon</a><a class="src" href="#sources">PT</a> The slope at zero is \(a\), so five iterations multiply a small \(\sigma\) by \(a^5 \approx 485\). The coefficients were tuned for that speed, not for exactness: values do not settle at 1 but in a band, 0.68 to 1.13 by the calculation below.</p>
+<p>\[ B_t = \mu B_{t-1} + G_t, \qquad \tilde B_t = G_t + \mu B_t, \qquad O_t = \mathrm{NS}_5(\tilde B_t) \]</p>
+<p>\[ W_t = (1-\eta\lambda)\,W_{t-1} - \eta\,s\,O_t \]</p>
+<p>with \(\mu = 0.95\). For an \(A\times B\) matrix the original scale is \(s=\sqrt{\max(1,A/B)}\). Moonshot uses \(s = 0.2\sqrt{\max(A,B)}\): a full-rank \(UV^\top\) has entry RMS \(1/\sqrt{\max(A,B)}\) and AdamW's updates sit near 0.2 to 0.4, so AdamW's learning rate and weight decay carry over.<a class="src" href="#sources">Moon</a><a class="src" href="#sources">PT</a></p>
+</div>
+<figure class="fig">
+<h4>Where a singular value lands after k iterations</h4>
+<div class="chart" id="fig-nspoly"></div>
+<figcaption>Input on a log scale, relative to the Frobenius norm. After five iterations anything above about 0.002 is inside the shaded band, 0.68 to 1.13; smaller values are still being lifted. Computed on this page from the published coefficients.</figcaption>
+</figure>
+<div class="prose">
+<p>Only hidden two-dimensional weights use Muon. Embeddings, the output head, gains and biases stay on AdamW.<a class="src" href="#sources">Muon</a><a class="src" href="#sources">PT</a> It keeps one momentum buffer where Adam keeps two.<a class="src" href="#sources">Moon</a></p>
+</div>
+<p class="atscale"><b>At scale</b> Moonshot's scaling study has Muon matching AdamW's loss with about 52% of the training FLOPs, on models of 0.4B to 1.5B parameters.<a class="src" href="#sources">Moon</a> Kimi K2, 1.04T parameters, was pre-trained on 15.5T tokens with Muon plus QK-Clip, which rescales a head's query and key weights when its largest attention logit passes 100; an earlier 53B Muon run had logits above 1,000.<a class="src" href="#sources">K2</a> NVIDIA measured K2 at 1,029 TFLOP/s per GPU of model work under Muon against 1,051 under AdamW, with Newton–Schulz adding 51.<a class="src" href="#sources">NV</a> The catch is in chapter 6: the iteration needs the whole matrix in one place.</p>
+</div></section>
+
+<section class="chapter" id="schedule"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 3 · Learning rate</p>
+<p class="keynum">2,000 steps<small>DeepSeek-V3's warm-up: 0.8% of the run</small></p>
+<h2>Warm up, hold, decay</h2>
+</header>
+<div class="prose">
+<p>A schedule has three parts: a short linear warm-up from zero, a long stretch at the peak, and a decay to a small fraction of it, usually along a cosine. The two published trillion-token runs agree closely.</p>
+</div>
+<figure class="fig">
+<h4>Learning rate against tokens seen</h4>
+<div class="ctl">
+<label>Textbook line: warm-up, % of run <output id="sc-warm-o">2%</output><input type="range" id="sc-warm" min="0.2" max="15" step="0.2" value="2"></label>
+<label>Textbook line: floor, % of peak <output id="sc-floor-o">10%</output><input type="range" id="sc-floor" min="0" max="50" step="1" value="10"></label>
+</div>
+<div class="chart" id="fig-sched"></div>
+<figcaption>DeepSeek-V3 and Kimi K2 as reported.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a> Both hold the peak for the first 10T tokens and decay over the rest. K2's later annealing belongs to its long-context stage and is not drawn. The third line is the common default, one linear warm-up into one cosine.</figcaption>
+</figure>
+<div class="math">
+<h4>Cosine decay</h4>
+<p>\[ \eta(t) = \eta_{\min} + \tfrac12\,(\eta_{\max}-\eta_{\min})\left(1+\cos\!\Big(\pi\,\frac{t-t_0}{t_1-t_0}\Big)\right), \qquad t_0 \le t \le t_1 \]</p>
+</div>
+<h3>Why start at zero</h3>
+<div class="prose">
+<p>Chapter 2 showed that Adam's first step moves every weight by exactly \(\eta\). Put numbers on that for one hidden matrix of DeepSeek-V3: width \(n = 7{,}168\), initial standard deviation \(\sigma = 0.006\), peak \(\eta = 2.2\times10^{-4}\).</p>
+<ul>
+<li><b>Entry by entry.</b> A weight of typical size 0.006 moves by 0.00022. That is 3.7% in one step.</li>
+<li><b>As a matrix.</b> The layer starts with spectral norm \(\|W\|_{\mathrm{op}} \approx 2\sigma\sqrt n \approx 1.0\). The update \(\eta\,\mathrm{sign}(G)\) has spectral norm between \(2\eta\sqrt n \approx 0.04\), if the signs look random, and \(\eta n \approx 1.6\), if they are rank one. Transformer gradients are close to low rank,<a class="src" href="#sources">Muon</a> so the update can sit well above the bottom of that range. At the top, one step would exceed the layer's own size.</li>
+<li><b>The estimate.</b> At step 1, \(\hat v\) is a single squared sample. After 20 steps at \(\beta_2 = 0.95\) it is an average.</li>
+</ul>
+<p>A 2,000-step warm-up makes the first step 2,000 times smaller and lets the second-moment estimate fill in before steps are large. DeepSeek-V3 also grows its batch from 3,072 to 15,360 sequences over the first 469B tokens.<a class="src" href="#sources">V3</a> Near the end of a run the gradient is mostly noise, and a smaller step averages more of it, which is the usual argument for the decay. Experiment E3 tests the warm-up claim on a small model.</p>
+</div>
+</div></section>
+
+<style>
+.fmt{border-collapse:collapse;font:400 12px/1.4 var(--mono);margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.fmt th,.fmt td{padding:6px 16px 6px 0;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}
+.fmt th{color:var(--muted);font-weight:400}.fmt th:first-child,.fmt td:first-child{text-align:left}
+.scroll{overflow-x:auto}
+.bits{display:grid;gap:12px}
+.bitrow{display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 12px;align-items:center;font:400 11.5px/1.4 var(--mono)}
+.bitrow .cells{display:flex;gap:1px;flex-wrap:nowrap;overflow-x:auto}
+.bitrow .cells span{flex:none;width:13px;height:20px;display:grid;place-items:center;font-size:10px;border-radius:2px;background:var(--paper);color:var(--ink)}
+.bitrow .cells span.sg{background:color-mix(in srgb,var(--s2) 30%,var(--panel))}
+.bitrow .cells span.ex{background:color-mix(in srgb,var(--s1) 28%,var(--panel))}
+.bitrow .val{grid-column:2;color:var(--muted)}.bitrow .val b{color:var(--ink);font-weight:600}
+.bitkey{font:400 11px/1.4 var(--mono);color:var(--muted);display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+.bitkey i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:6px}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:6px}
+.verdict div{border:1px solid var(--rule);border-radius:4px;padding:10px 12px;font:400 11.5px/1.5 var(--mono);color:var(--muted)}
+.verdict b{display:block;color:var(--ink);font-size:13px}
+.verdict .ok b::before{content:"✓ ";color:var(--good)}.verdict .no b::before{content:"✕ ";color:var(--bad)}
+.dia svg{display:block;width:100%;height:auto;color:var(--ink)}
+.dia .bx{fill:var(--panel);stroke:currentColor;stroke-width:1.25}.dia .wire{fill:none;stroke:currentColor;stroke-width:1.25}
+.dia .hot{stroke:var(--s1);stroke-width:2}.dia .hotfill{fill:color-mix(in srgb,var(--s1) 22%,var(--panel));stroke:var(--s1);stroke-width:1.5}
+.dia .faint{opacity:.3}
+</style>
+<section class="chapter" id="stability"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 4 · Stability</p>
+<p class="keynum">1.1<sup>61</sup> ≈ 334<small>what a 10% per-layer gain error becomes after 61 layers</small></p>
+<h2>Sixty-one layers, sixteen bits</h2>
+</header>
+
+<h3>Signal through depth</h3>
+<div class="prose">
+<p>Take a layer \(y = \mathrm{relu}(Wx)\) with fan-in \(n\) and weights of variance \(\sigma_w^2\). Half the pre-activations survive the ReLU, so each layer multiplies the mean square of the signal by \(g^2 = \tfrac12 n\sigma_w^2\). He initialisation sets \(\sigma_w^2 = 2/n\) so that \(g = 1\). Miss by 10% and 61 layers turn it into a factor of 334, or 0.0016 the other way. Gradients flowing back obey the same product.</p>
+<p>Two changes make depth forgiving. A residual connection adds each layer's output to a running stream instead of replacing it. Normalising the input of each branch makes the branch's output size independent of the stream's. Together the stream grows like \(\sqrt{1+L\,g^2}\): a square root in depth instead of an exponential, with \(g\) demoted from a base to a slope.</p>
+</div>
+<figure class="fig">
+<h4>Activation size by layer, at initialisation</h4>
+<div class="ctl">
+<label>Gain g (1 = He initialisation) <output id="dp-gain-o">1.10</output><input type="range" id="dp-gain" min="0.7" max="1.4" step="0.01" value="1.1"></label>
+<label>Depth <output id="dp-depth-o">61</output><input type="range" id="dp-depth" min="8" max="120" step="1" value="61"></label>
+</div>
+<div class="chart" id="fig-depth"></div>
+<figcaption>Thick lines: one random 64-wide network, one forward pass. Thin lines: the formulas \(g^{\,l}\) and \(\sqrt{1+l\,g^2}\). A single finite network follows them only roughly.</figcaption>
+</figure>
+<div class="math">
+<h4>RMSNorm and the pre-norm block</h4>
+<p>\[ \mathrm{RMSNorm}(x) = \gamma \odot \frac{x}{\sqrt{\tfrac1n\sum_i x_i^2}}, \qquad x_{l+1} = x_l + F_l\big(\mathrm{RMSNorm}(x_l)\big) \]</p>
+<p>No mean is subtracted, and \(\gamma\) is one learned gain per coordinate. Gradient clipping is the last guard: \(g \leftarrow g\cdot\min(1,\,c/\|g\|_2)\) over all parameters at once.</p>
+</div>
+<figure class="fig dia wide">
+<svg viewBox="0 0 640 132" role="img" aria-label="A pre-norm transformer block: the residual stream runs straight through, and each branch normalises its input, transforms it, and adds the result back.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<path class="wire hot" d="M16 100H618" marker-end="url(#ah)"/>
+<text x="16" y="120">residual stream x</text>
+<path class="wire" d="M70 100V40H90M170 40H185M275 40H300V90" marker-end="url(#ah)"/>
+<rect class="bx" x="90" y="24" width="80" height="32" rx="4"/><text class="lbl" x="130" y="44" text-anchor="middle">RMSNorm</text>
+<rect class="bx" x="185" y="24" width="90" height="32" rx="4"/><text class="lbl" x="230" y="44" text-anchor="middle">attention</text>
+<circle class="bx" cx="300" cy="100" r="9"/><path class="wire" d="M295 100H305M300 95V105"/>
+<path class="wire" d="M340 100V40H360M440 40H455M545 40H570V90" marker-end="url(#ah)"/>
+<rect class="bx" x="360" y="24" width="80" height="32" rx="4"/><text class="lbl" x="400" y="44" text-anchor="middle">RMSNorm</text>
+<rect class="bx" x="455" y="24" width="90" height="32" rx="4"/><text class="lbl" x="500" y="44" text-anchor="middle">MLP or MoE</text>
+<circle class="bx" cx="570" cy="100" r="9"/><path class="wire" d="M565 100H575M570 95V105"/>
+</svg>
+<figcaption>The stream is never transformed, only added to. Each branch sees a unit-size input whatever the stream has grown to.</figcaption>
+</figure>
+<p class="atscale"><b>At scale</b> DeepSeek-V3 initialises at standard deviation 0.006 for width 7,168 and clips the gradient norm at 1.0. It reports no irrecoverable loss spike in 14.8T tokens.<a class="src" href="#sources">V3</a></p>
+
+<h3>Sixteen bits</h3>
+<div class="prose">
+<p>Most training arithmetic runs in 16-bit floats to save memory and time. Two 16-bit formats split their bits differently, and the split decides what breaks.</p>
+</div>
+<div class="scroll"><table class="fmt">
+<tr><th>format</th><th>sign</th><th>exponent</th><th>fraction</th><th>largest value</th><th>spacing at 1.0</th></tr>
+<tr><td>FP32</td><td>1</td><td>8</td><td>23</td><td>3.4e38</td><td>1.2e-7</td></tr>
+<tr><td>FP16</td><td>1</td><td>5</td><td>10</td><td>65,504</td><td>9.8e-4</td></tr>
+<tr><td>BF16</td><td>1</td><td>8</td><td>7</td><td>3.4e38</td><td>7.8e-3</td></tr>
+</table></div>
+<div class="prose"><p>BF16 keeps FP32's range and gives up precision. FP16 keeps more precision and gives up range.</p></div>
+<figure class="fig">
+<h4>What each format stores</h4>
+<div class="ctl">
+<label>A number<input type="text" id="fl-x" value="0.1" inputmode="decimal" autocomplete="off"></label>
+<div class="btns" role="group" aria-label="Examples">
+<button type="button" data-fl="0.1">0.1</button>
+<button type="button" data-fl="1.00022">1.00022</button>
+<button type="button" data-fl="70000">70000</button>
+<button type="button" data-fl="1e-12">1e-12</button>
+<button type="button" data-fl="0.006">0.006</button>
+</div>
+</div>
+<div class="bits" id="fl-out" aria-live="polite"></div>
+<div class="bitkey"><span><i style="background:color-mix(in srgb,var(--s2) 30%,var(--panel))"></i>sign</span><span><i style="background:color-mix(in srgb,var(--s1) 28%,var(--panel))"></i>exponent</span><span><i style="background:var(--paper)"></i>fraction</span></div>
+<figcaption>1.00022 is a weight of 1 after one update at DeepSeek-V3's peak rate. 70000 overflows FP16. 1e-12 is a squared gradient of 1e-6, the kind of number Adam's second moment holds.</figcaption>
+</figure>
+<figure class="fig">
+<h4>Does an update survive?</h4>
+<div class="ctl">
+<label>Update size added to a weight of 1.0 <output id="fl-lr-o">2.2e-4</output><input type="range" id="fl-lr" min="-6" max="-1" step="0.02" value="-3.66"></label>
+</div>
+<div class="verdict" id="fl-lost" aria-live="polite"></div>
+<figcaption>An addition smaller than half the spacing between neighbouring floats is rounded away.</figcaption>
+</figure>
+<div class="math">
+<h4>Spacing</h4>
+<p>A float stores \((-1)^s\,2^{\,e-\mathrm{bias}}\,(1+f/2^{p})\) with \(p\) fraction bits. Neighbours near \(x\) are \(2^{\lfloor\log_2|x|\rfloor-p}\) apart. Near 1.0 in BF16, \(p = 7\): the spacing is \(2^{-7}\) and any update under 0.0039 vanishes.</p>
+<p>So weights cannot live in BF16 while they train. Recipes keep an FP32 master copy, cast down for the matrix multiplies, and apply the update to the master.</p>
+</div>
+<p class="atscale"><b>At scale</b> DeepSeek-V3 goes below 16 bits: matrix multiplies in FP8, master weights and gradients in FP32, AdamW moments in BF16. In tests on smaller models the loss stays within 0.25% of BF16 training.<a class="src" href="#sources">V3</a></p>
+</div></section>
+
+<section class="chapter" id="router"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 5 · MoE router</p>
+<p class="keynum">8 of 256<small>experts a token uses in each DeepSeek-V3 layer</small></p>
+<h2>A router, and why it must stay balanced</h2>
+</header>
+<div class="prose">
+<p>A mixture-of-experts layer replaces one feed-forward block with many. A small linear router scores every expert for each token, the top \(k\) run, and their outputs are mixed by the router's weights. Parameters stored and parameters used come apart: 671B against 37B in DeepSeek-V3, 1.04T against 32.6B in Kimi K2.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a></p>
+</div>
+<figure class="fig dia wide">
+<svg viewBox="0 0 640 196" role="img" aria-label="An MoE layer: a router scores all experts for a token, only the top-scoring few run, and their outputs are summed with the router's weights. A shared expert always runs.">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="bx" x="16" y="74" width="70" height="32" rx="4"/><text class="lbl" x="51" y="94" text-anchor="middle">token x</text>
+<path class="wire" d="M86 90H114" marker-end="url(#ah2)"/>
+<rect class="bx" x="116" y="74" width="126" height="32" rx="4"/><text class="lbl" x="179" y="94" text-anchor="middle">router: N scores</text>
+<g class="faint"><path class="wire" d="M242 90L330 22M242 90L330 78M242 90L330 134"/></g>
+<path class="wire hot" d="M242 90L328 50" marker-end="url(#ah2)"/><path class="wire hot" d="M242 90L328 106" marker-end="url(#ah2)"/>
+<rect class="bx faint" x="332" y="10" width="84" height="24" rx="4"/><text x="374" y="26" text-anchor="middle">expert 1</text>
+<rect class="hotfill" x="332" y="38" width="84" height="24" rx="4"/><text class="lbl" x="374" y="54" text-anchor="middle">expert 2</text>
+<rect class="bx faint" x="332" y="66" width="84" height="24" rx="4"/><text x="374" y="82" text-anchor="middle">expert 3</text>
+<rect class="hotfill" x="332" y="94" width="84" height="24" rx="4"/><text class="lbl" x="374" y="110" text-anchor="middle">expert 4</text>
+<rect class="bx faint" x="332" y="122" width="84" height="24" rx="4"/><text x="374" y="138" text-anchor="middle">… expert N</text>
+<rect class="bx" x="332" y="160" width="84" height="24" rx="4"/><text class="lbl" x="374" y="176" text-anchor="middle">shared</text>
+<path class="wire" d="M51 106V172H330" marker-end="url(#ah2)"/>
+<path class="wire hot" d="M416 50L503 84" marker-end="url(#ah2)"/><path class="wire hot" d="M416 106L503 96" marker-end="url(#ah2)"/>
+<path class="wire" d="M416 172H512V101" marker-end="url(#ah2)"/>
+<circle class="bx" cx="512" cy="90" r="10"/><path class="wire" d="M507 90H517M512 85V95"/>
+<path class="wire" d="M522 90H576" marker-end="url(#ah2)"/><text class="lbl" x="584" y="94">y</text>
+<text x="452" y="52">g₂</text><text x="452" y="118">g₄</text>
+</svg>
+<figcaption>Only the chosen experts compute, and only they receive gradient for this token. DeepSeek-V3 has 256 routed experts and one shared expert per layer and picks 8; Kimi K2 has 384 and picks 8.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a></figcaption>
+</figure>
+<div class="math">
+<h4>Routing</h4>
+<p>\[ s_i = w_i^\top x, \qquad \mathcal T = \operatorname*{top\text{-}k}_i\; s_i, \qquad y = \sum_{i\in\mathcal T} g_i\,E_i(x), \qquad g_i = \frac{e^{s_i}}{\sum_{j\in\mathcal T} e^{s_j}} \]</p>
+<p>The exact gate differs between models; the structure does not.</p>
+</div>
+<div class="prose">
+<p>The failure mode is collapse. An expert that receives more tokens receives more gradient, improves, and is chosen more. Left alone, a few experts take most of the traffic and the rest are stored but never trained. Two remedies are in use.</p>
+</div>
+<div class="math">
+<h4>Two ways to balance</h4>
+<p><b>An auxiliary loss</b> (Switch Transformer):<a class="src" href="#sources">Sw</a> \[ \mathcal L_{\mathrm{aux}} = \alpha\,N\sum_{i=1}^{N} f_i\,P_i \] where \(f_i\) is the fraction of tokens sent to expert \(i\) and \(P_i\) the mean router probability for it. Only \(P_i\) carries gradient. The sum is \(1/N\) under uniform routing, so the loss equals \(\alpha\) there and rises with skew. Switch used \(\alpha = 0.01\).</p>
+<p><b>A bias outside the loss</b> (DeepSeek-V3):<a class="src" href="#sources">V3</a> add \(b_i\) to the scores for the top-\(k\) choice only, never to the mixing weights. After each step lower \(b_i\) by \(\gamma\) for overloaded experts and raise it for underloaded ones, with \(\gamma = 0.001\). A very small balance loss, \(\alpha = 10^{-4}\), remains as a guard.</p>
+</div>
+<figure class="fig">
+<h4>Tokens per expert, relative to a fair share</h4>
+<div class="ctl">
+<label>Router preference skew <output id="moe-skew-o">1.0</output><input type="range" id="moe-skew" min="0" max="2.5" step="0.05" value="1"></label>
+<div class="btns" role="group" aria-label="Balancing rules">
+<button type="button" id="moe-bias">Run the bias rule</button>
+<button type="button" id="moe-aux">Run the auxiliary loss</button>
+<button type="button" id="moe-reset">Reset</button>
+</div>
+</div>
+<div class="chart" id="fig-moe"></div>
+<div class="read" aria-live="polite">
+<div>Busiest expert<b id="moe-max">–</b></div>
+<div>Experts under a quarter share<b id="moe-starved">–</b></div>
+<div>N · Σ fᵢPᵢ (1 = uniform)<b id="moe-auxv">–</b></div>
+<div>Rule steps applied<b id="moe-steps">0</b></div>
+</div>
+<figcaption>32 experts, top 2, 2,048 synthetic tokens. A score is a fixed preference per expert times the skew, plus token noise. Each button applies one published rule for 200 steps. Neither includes a task loss, so this shows the balancing force alone.</figcaption>
+</figure>
+<div class="prose">
+<p>Balance matters twice. For learning, a starved expert is capacity paid for and unused. For the cluster, experts live on different GPUs, so the busiest expert sets the pace for its group. Switch Transformer caps each expert's tokens per batch and drops the overflow, typically under 1% of tokens.<a class="src" href="#sources">Sw</a></p>
+</div>
+</div></section>
+
+<style>
+.cuts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.cutnote{font-size:15.5px;max-width:74ch;margin:12px 0 0;min-height:4.6em}
+.cutnote b{font:600 11.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-right:8px}
+.pipe rect.pf{fill:var(--s1)}.pipe rect.pb{fill:var(--s2)}.pipe rect.pi{fill:none;stroke:var(--grid)}
+.cutfig .ga{fill:color-mix(in srgb,var(--s1) 45%,var(--panel));stroke:var(--s1)}
+.cutfig .gb{fill:color-mix(in srgb,var(--s2) 45%,var(--panel));stroke:var(--s2)}
+.cutfig .gn{fill:var(--paper);stroke:var(--axis)}
+.cutfig rect{stroke-width:1.25}
+</style>
+<section class="chapter" id="sharding"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 6 · Sharding and checkpoints</p>
+<p class="keynum">12 bytes<small>of training state per parameter in DeepSeek-V3's precision scheme</small></p>
+<h2>One model across many GPUs</h2>
+</header>
+<div class="prose">
+<p>Training state per parameter is the weight, its gradient and the optimiser's moments. With FP32 master weights and gradients and BF16 moments that is 4 + 4 + 2 + 2 = 12 bytes.<a class="src" href="#sources">V3</a> For a trillion parameters, 12 terabytes before a single activation is stored. No GPU holds that, so the model is cut.</p>
+</div>
+<figure class="fig">
+<h4>How many GPUs hold one copy of the training state?</h4>
+<div class="ctl">
+<label>Parameters (billions)<input type="number" id="mem-p" value="671" min="0.1" step="1"></label>
+<label>Weights<select id="mem-w"><option value="4" selected>FP32 · 4 bytes</option><option value="2">BF16 · 2 bytes</option></select></label>
+<label>Gradients<select id="mem-g"><option value="4" selected>FP32 · 4 bytes</option><option value="2">BF16 · 2 bytes</option></select></label>
+<label>Optimiser moments<select id="mem-o"><option value="4" selected>AdamW BF16 · 2+2</option><option value="8">AdamW FP32 · 4+4</option><option value="2">Muon BF16 · 2</option><option value="4m">Muon FP32 · 4</option></select></label>
+<label>GPU memory (GB)<input type="number" id="mem-gb" value="80" min="8" step="1"></label>
+<label>Share of memory for state <output id="mem-use-o">70%</output><input type="range" id="mem-use" min="30" max="100" step="5" value="70"></label>
+</div>
+<div class="btns" role="group" aria-label="Presets">
+<button type="button" data-mem="v3">DeepSeek-V3 on 80 GB</button>
+<button type="button" data-mem="k2">Kimi K2 on 80 GB</button>
+<button type="button" data-mem="k2b">Kimi K2 on 180 GB</button>
+</div>
+<div class="read" aria-live="polite">
+<div>Bytes per parameter<b id="mem-bpp">–</b></div>
+<div>Training state<b id="mem-tb">–</b></div>
+<div>GPUs for one copy<b id="mem-gpus">–</b></div>
+</div>
+<figcaption>State only. Activations for the batch and framework overhead come out of the remaining share. Parameter counts from the two reports.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a></figcaption>
+</figure>
+
+<h3>Five ways to cut</h3>
+<figure class="fig">
+<div class="cuts" role="group" aria-label="Kind of parallelism">
+<button type="button" data-cut="dp" aria-pressed="true">Data</button>
+<button type="button" data-cut="tp" aria-pressed="false">Tensor</button>
+<button type="button" data-cut="pp" aria-pressed="false">Pipeline</button>
+<button type="button" data-cut="ep" aria-pressed="false">Expert</button>
+<button type="button" data-cut="cp" aria-pressed="false">Context</button>
+</div>
+<div class="chart dia cutfig" id="fig-cuts"></div>
+<p class="cutnote" id="cut-note" aria-live="polite"></p>
+<figcaption>Two GPUs, blue and orange. A four-layer model with four experts per layer, and a batch of four sequences. Grey is held by both.</figcaption>
+</figure>
+<p class="atscale"><b>At scale</b> Real layouts multiply the cuts. DeepSeek-V3: 16-way pipeline, 64-way expert across 8 nodes, ZeRO-1 data parallel, and no tensor parallelism.<a class="src" href="#sources">V3</a> NVIDIA's Megatron run of Kimi K2: pipeline 4, data 64, expert 64, on 256 GPUs.<a class="src" href="#sources">NV</a></p>
+
+<h3>The pipeline bubble</h3>
+<figure class="fig">
+<div class="ctl">
+<label>Pipeline stages p <output id="pp-p-o">4</output><input type="range" id="pp-p" min="2" max="16" step="1" value="4"></label>
+<label>Micro-batches m <output id="pp-m-o">8</output><input type="range" id="pp-m" min="1" max="32" step="1" value="8"></label>
+</div>
+<div class="chart pipe" id="fig-pipe"></div>
+<div class="read" aria-live="polite"><div>Idle share of GPU time<b id="pp-bubble">–</b></div></div>
+<figcaption>Rows are stages, columns are time. Blue: forward pass of a micro-batch. Orange: its backward pass. Empty: an idle GPU. With equal time per cell the idle share is \((p-1)/(m+p-1)\). DeepSeek-V3's DualPipe schedule exists to shrink it.<a class="src" href="#sources">V3</a></figcaption>
+</figure>
+
+<h3>Why Muon cares how the model is cut</h3>
+<div class="prose">
+<p>AdamW updates each number on its own, so its state can be cut any way the weights are. Newton–Schulz needs a whole matrix. Under tensor parallelism, or with optimiser state sharded across data-parallel ranks, no GPU has one. The implementations either gather the matrix first, or assign whole layers to single ranks.<a class="src" href="#sources">NV</a><a class="src" href="#sources">Moon</a></p>
+</div>
+
+<h3>Checkpoints</h3>
+<div class="prose">
+<p>Two months on 256 nodes will lose nodes. A checkpoint holds what is needed to carry on: weights, optimiser moments, the step counter that fixes the learning rate, the position in the data, and the random-number state. By the count above that is 8 of the 12 bytes per parameter, which is terabytes.</p>
+</div>
+<div class="math">
+<h4>How often to save</h4>
+<p>If writing a checkpoint costs \(C\) and failures arrive every \(M\) on average, saving every \(\tau\) wastes about \[ \frac{C}{\tau} + \frac{\tau}{2M} \] of the run: time spent writing, plus work lost since the last save. The minimum is at \(\tau^\star = \sqrt{2CM}\), where the waste is \(\sqrt{2C/M}\) (Young, 1974; Daly, 2006).</p>
+</div>
+<figure class="fig">
+<h4>Checkpoint interval</h4>
+<div class="ctl">
+<label>Nodes<input type="number" id="ck-nodes" value="256" min="1" step="1"></label>
+<label>Mean time between failures, per node (days)<input type="number" id="ck-mtbf" value="200" min="1" step="1"></label>
+<label>Time to write a checkpoint (minutes)<input type="number" id="ck-cost" value="5" min="0.1" step="0.5"></label>
+</div>
+<div class="read" aria-live="polite">
+<div>A failure somewhere every<b id="ck-m">–</b></div>
+<div>Best interval<b id="ck-tau">–</b></div>
+<div>Run time lost<b id="ck-waste">–</b></div>
+</div>
+<figcaption>The failure rate and write time are assumptions to move, not measurements from any run.</figcaption>
+</figure>
+</div></section>
+
+<style>
+.exp{display:grid;gap:16px;margin-top:22px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:18px;display:grid;gap:12px}
+.card header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin:0}
+.card .id{font:600 13px/1 var(--mono);color:var(--accent)}
+.card h3{margin:0;font-size:1.12rem}
+.card .meta{font:400 11px/1.4 var(--mono);color:var(--muted);margin-left:auto}
+.card dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;margin:0;font-size:15.5px}
+.card dt{font:400 11.5px/1.9 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.card dd{margin:0}
+@media (max-width:600px){.card dl{grid-template-columns:minmax(0,1fr)}.card .meta{margin-left:0}}
+.pill{font:600 11px/1 var(--mono);border-radius:999px;padding:5px 9px;border:1px solid var(--rule);color:var(--muted)}
+.pill.done{color:var(--ink);border-color:var(--good)}.pill.done::before{content:"✓ ";color:var(--good)}
+.prompt{border:1px solid var(--rule);border-radius:4px;background:var(--paper)}
+.prompt summary{cursor:pointer;font:600 12px/1 var(--mono);padding:11px 12px}
+.prompt pre{margin:0;padding:0 12px 12px;font:400 12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.prompt .btns{padding:0 12px 12px}
+.result{border-top:1px solid var(--rule);padding-top:12px}
+.result .none{font:400 12px/1.5 var(--mono);color:var(--muted)}
+.result .summary{font-size:15.5px;margin:10px 0 0;max-width:74ch}
+.nums{border-collapse:collapse;font:400 12px/1.4 var(--mono);margin-top:10px;font-variant-numeric:tabular-nums}
+.nums td{padding:4px 16px 4px 0;border-bottom:1px solid var(--rule)}.nums td:last-child{text-align:right;font-weight:600}
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:20px}
+.road div{border-top:2px solid var(--ink);padding-top:10px;font-size:15.5px}
+.road b{display:block;font:600 12px/1.4 var(--mono);margin-bottom:4px}
+.srcs{font-size:15px;display:grid;gap:8px;padding:0;list-style:none;max-width:86ch}
+.srcs .src{margin:0 8px 0 0}
+footer{padding:36px 0 60px;font:400 11.5px/1.6 var(--mono);color:var(--muted)}
+</style>
+<section class="chapter" id="experiments"><div class="wrap">
+<header>
+<p class="eyebrow">Chapter 7 · Experiments</p>
+<p class="keynum"><span id="exp-count">0 of 8</span><small>experiments run so far</small></p>
+<h2>Predictions first, then the run</h2>
+</header>
+<div class="prose">
+<p>Each experiment tests one figure above on a real model, small enough to train in minutes. The routine is the same every time: read the prediction, hand the prompt to a coding agent, bring back one JSON file. The result is drawn here beside the prediction, whether or not they agree.</p>
+</div>
+<div class="card">
+<header><span class="id">E0</span><h3>Setup, once</h3><span class="meta">about 15 minutes</span></header>
+<details class="prompt" open>
+<summary>Prompt for the coding agent</summary>
+<pre id="prompt-E0">Build a small pre-training harness in this repository so I can run controlled experiments.
+
+Model and data
+- PyTorch. A pre-norm GPT trained on character-level Tiny Shakespeare (download it once).
+- Start from 4 layers, 4 heads, width 256, context 128. If a GPU is present, use 6 layers, 6 heads, width 384, context 256. Record the exact size and parameter count.
+- Fixed train/validation split. Fixed seeds for model, data order and dropout (dropout 0).
+
+Training defaults
+- AdamW, learning rate 1e-3, betas (0.9, 0.95), weight decay 0.1 on 2D weights only, gradient clip 1.0.
+- 100 warm-up steps, then cosine decay to 10% of the peak. Batch 64. 1,000 steps.
+- Pick the device automatically (cuda, mps, cpu) and print tokens per second.
+
+Interface
+- One entry point: python run.py --exp ID --variant NAME [--seed N] [--steps N], with every hyperparameter in one dataclass that a variant can override.
+- Every 20 steps log: step, training loss, validation loss on 20 fixed batches, learning rate, global gradient norm.
+
+Output
+- python collect.py ID merges the variants of one experiment into results/ID.json with exactly this shape:
+  {"id": "E3", "title": "...", "date": "YYYY-MM-DD", "hardware": "...", "model": "...",
+   "x_label": "step", "y_label": "validation loss", "y_log": false,
+   "series": [{"name": "...", "x": [...], "y": [...]}],
+   "numbers": {"name": value},
+   "summary": "one or two sentences on what happened",
+   "notes": "anything that deviated from the plan"}
+- At most 4 series per file, at most 200 points per series.
+
+Rules
+- Keep each run under about 5 minutes on this machine. If you must cut steps, say so in notes.
+- Change nothing beyond what an experiment asks for. Do not tune to make a result look better.
+- When the harness is built, run the default once and show me the loss curve as text.</pre>
+<div class="btns"><button type="button" data-copy="prompt-E0">Copy prompt</button></div>
+</details>
+</div>
+<div class="exp" id="exp-list"></div>
+</div></section>
+
+<section class="chapter" id="next"><div class="wrap">
+<header>
+<p class="eyebrow">Part 2 · Planned</p>
+<h2>Next: reinforcement-learning post-training</h2>
+</header>
+<div class="prose">
+<p>Pre-training reads fixed data. RL post-training makes its own: the model generates, a scorer grades, and the grades become the gradient. Everything above still applies, and four new problems appear.</p>
+</div>
+<div class="road">
+<div><b>Two workloads, one cluster</b>Generation and training compete for the same GPUs, and generation usually takes most of each step.</div>
+<div><b>The slowest sample</b>A batch is finished when its longest generation is, so a few stragglers hold up everything.</div>
+<div><b>Stale data</b>If generation does not wait for the trainer, samples come from older weights. How much lag is safe at scale is an open question.</div>
+<div><b>Two engines, one probability</b>The inference engine and the trainer must agree on token probabilities to within rounding: chapter 4, with consequences.</div>
+</div>
+</div></section>
+
+<section class="chapter" id="sources"><div class="wrap">
+<header><p class="eyebrow">Sources</p><h2>Where the numbers come from</h2></header>
+<ul class="srcs">
+<li><span class="src">V3</span>DeepSeek-AI, <a href="https://arxiv.org/abs/2412.19437">DeepSeek-V3 Technical Report</a>, 2024.</li>
+<li><span class="src">K2</span>Kimi Team, <a href="https://arxiv.org/abs/2507.20534">Kimi K2: Open Agentic Intelligence</a>, 2025.</li>
+<li><span class="src">Muon</span>Keller Jordan, <a href="https://kellerjordan.github.io/posts/muon/">Muon: An optimizer for hidden layers in neural networks</a>, 2024.</li>
+<li><span class="src">Moon</span>Liu et al., <a href="https://arxiv.org/abs/2502.16982">Muon is Scalable for LLM Training</a>, 2025.</li>
+<li><span class="src">PT</span>PyTorch documentation, <a href="https://docs.pytorch.org/docs/main/generated/torch.optim.Muon.html">torch.optim.Muon</a>.</li>
+<li><span class="src">NV</span>NVIDIA Developer Blog, <a href="https://developer.nvidia.com/blog/advancing-emerging-optimizers-for-accelerated-llm-training-with-nvidia-megatron/">Advancing Emerging Optimizers for Accelerated LLM Training with NVIDIA Megatron</a>, April 2026.</li>
+<li><span class="src">Sw</span>Fedus, Zoph and Shazeer, <a href="https://arxiv.org/abs/2101.03961">Switch Transformers</a>, 2021.</li>
+<li>Background for the derivations: <a href="https://arxiv.org/abs/1412.6980">Adam</a> (Kingma and Ba), <a href="https://arxiv.org/abs/1711.05101">AdamW</a> (Loshchilov and Hutter), <a href="https://arxiv.org/abs/2001.08361">the 6ND rule</a> (Kaplan et al.), <a href="https://arxiv.org/abs/1502.01852">He initialisation</a>, <a href="https://arxiv.org/abs/1910.07467">RMSNorm</a> (Zhang and Sennrich), <a href="https://arxiv.org/abs/1811.06965">GPipe</a> (Huang et al.), <a href="https://arxiv.org/abs/1910.02054">ZeRO</a> (Rajbhandari et al.).</li>
+</ul>
+<div class="prose"><p>Tagged numbers were read from their source in December 2026. Every other number is computed on this page; the figures say which assumptions they use.</p></div>
+</div></section>
+<footer><div class="wrap">Pre-training Field Notes · Part 1 of 2 · updated 5 December 2026</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+/* Pure functions: no DOM. Everything a figure computes lives here so it can be tested on its own. */
+const FN = (() => {
+  // ---------- random numbers (seeded, so figures are reproducible) ----------
+  function rng(seed) {
+    let a = seed | 0;
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function gauss(r) {
+    let u = 0;
+    while (u === 0) u = r();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
+  }
+
+  // ---------- chapter 1: the run in numbers ----------
+  // DeepSeek-V3 learning rate as a function of tokens seen (in trillions). Source: V3 report, section 4.2.
+  const V3 = {
+    tokens: 14.8, peak: 2.2e-4, low: 2.2e-5, last: 7.3e-6,
+    warmTok: 2000 * 3072 * 4096 / 1e12, // 2K steps at the starting batch of 3,072 sequences of 4K tokens
+    holdEnd: 10, decayEnd: 14.3, lowEnd: 14.3 + 0.333,
+    batch0: 3072, batch1: 15360, batchRampEnd: 0.469, seq: 4096,
+  };
+  function v3LR(tok) {
+    if (tok < V3.warmTok) return V3.peak * tok / V3.warmTok;
+    if (tok <= V3.holdEnd) return V3.peak;
+    if (tok <= V3.decayEnd) {
+      const f = (tok - V3.holdEnd) / (V3.decayEnd - V3.holdEnd);
+      return V3.low + 0.5 * (V3.peak - V3.low) * (1 + Math.cos(Math.PI * f));
+    }
+    return tok <= V3.lowEnd ? V3.low : V3.last;
+  }
+  function v3Batch(tok) { // ramp shape is not given in the report; drawn linear in tokens
+    if (tok >= V3.batchRampEnd) return V3.batch1;
+    return V3.batch0 + (V3.batch1 - V3.batch0) * tok / V3.batchRampEnd;
+  }
+  // Number of optimizer steps for V3 under the linear-ramp assumption, full 4,096-token sequences.
+  function v3Steps() {
+    // steps = integral of d(tokens) / (batch(tokens) * seq)
+    const a = V3.batch0, b = V3.batch1, T = V3.batchRampEnd * 1e12;
+    const ramp = T / ((b - a) * V3.seq) * Math.log(b / a);
+    const flat = (V3.tokens - V3.batchRampEnd) * 1e12 / (b * V3.seq);
+    return ramp + flat;
+  }
+  // K2 main-stage schedule (tokens in trillions). Source: Kimi K2 report, pre-training section.
+  const K2 = { tokens: 15.5, peak: 2e-4, low: 2e-5, warmTok: 500 * 67e6 / 1e12, holdEnd: 10 };
+  function k2LR(tok) {
+    if (tok < K2.warmTok) return K2.peak * tok / K2.warmTok;
+    if (tok <= K2.holdEnd) return K2.peak;
+    const f = Math.min(1, (tok - K2.holdEnd) / (K2.tokens - K2.holdEnd));
+    return K2.low + 0.5 * (K2.peak - K2.low) * (1 + Math.cos(Math.PI * f));
+  }
+  // Textbook schedule: linear warm-up then cosine to floor. x and warm are fractions of the run.
+  function cosineLR(x, warm, peak, floorRatio) {
+    if (x < warm) return peak * x / warm;
+    const f = (x - warm) / (1 - warm);
+    const lo = peak * floorRatio;
+    return lo + 0.5 * (peak - lo) * (1 + Math.cos(Math.PI * f));
+  }
+  // Training time from the 6*N*D rule. N active params, D tokens, G GPUs, R achieved FLOP/s per GPU.
+  function trainDays(N, D, G, R) { return 6 * N * D / (G * R * 86400); }
+
+  // ---------- chapter 2: optimisers ----------
+  // Three optimisers on f(p) = 1/2 p^T A p, A = R diag(1, kappa) R^T. Returns paths and losses.
+  function race({ kappa = 30, deg = 0, steps = 200, adamLR = 0.15 }) {
+    const th = deg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+    // A = R diag(1,k) R^T with R = [[c,-s],[s,c]]
+    const a11 = c * c + kappa * s * s, a12 = c * s * (1 - kappa), a22 = s * s + kappa * c * c;
+    const grad = (p) => [a11 * p[0] + a12 * p[1], a12 * p[0] + a22 * p[1]];
+    const loss = (p) => 0.5 * (a11 * p[0] * p[0] + 2 * a12 * p[0] * p[1] + a22 * p[1] * p[1]);
+    // start: -4 along the flat eigenvector, +1 along the steep one
+    const start = [-4 * c - 1 * s, -4 * s + 1 * c];
+    const out = { start, kappa, deg, a11, a12, a22 };
+    // SGD at 1.5/kappa (the stability limit is 2/kappa)
+    {
+      let p = start.slice(); const path = [p.slice()], L = [loss(p)]; const lr = 1.5 / kappa;
+      for (let t = 0; t < steps; t++) { const g = grad(p); p = [p[0] - lr * g[0], p[1] - lr * g[1]]; path.push(p.slice()); L.push(loss(p)); }
+      out.sgd = { path, loss: L, lr };
+    }
+    // heavy-ball momentum, beta 0.9, lr 1/kappa
+    {
+      let p = start.slice(), v = [0, 0]; const path = [p.slice()], L = [loss(p)]; const lr = 1 / kappa, beta = 0.9;
+      for (let t = 0; t < steps; t++) { const g = grad(p); v = [beta * v[0] + g[0], beta * v[1] + g[1]]; p = [p[0] - lr * v[0], p[1] - lr * v[1]]; path.push(p.slice()); L.push(loss(p)); }
+      out.mom = { path, loss: L, lr };
+    }
+    // Adam, betas (0.9, 0.99), lr decayed linearly to zero over the run
+    {
+      let p = start.slice(), m = [0, 0], v = [0, 0]; const path = [p.slice()], L = [loss(p)]; const b1 = 0.9, b2 = 0.99, eps = 1e-12;
+      for (let t = 1; t <= steps; t++) {
+        const g = grad(p), lr = adamLR * (1 - (t - 1) / steps);
+        for (let i = 0; i < 2; i++) {
+          m[i] = b1 * m[i] + (1 - b1) * g[i]; v[i] = b2 * v[i] + (1 - b2) * g[i] * g[i];
+          const mh = m[i] / (1 - Math.pow(b1, t)), vh = v[i] / (1 - Math.pow(b2, t));
+          p[i] -= lr * mh / (Math.sqrt(vh) + eps);
+        }
+        path.push(p.slice()); L.push(loss(p));
+      }
+      out.adam = { path, loss: L, lr: adamLR };
+    }
+    return out;
+  }
+  // Adam on one coordinate with gradient g_t = mu + sigma * noise.
+  function adamTrace({ snr = 0.5, b1 = 0.9, b2 = 0.95, steps = 200, seed = 7 }) {
+    const r = rng(seed), g = [], mh = [], sv = [], ratio = [];
+    let m = 0, v = 0;
+    for (let t = 1; t <= steps; t++) {
+      const gt = snr + gauss(r);
+      m = b1 * m + (1 - b1) * gt; v = b2 * v + (1 - b2) * gt * gt;
+      const mhat = m / (1 - Math.pow(b1, t)), vhat = v / (1 - Math.pow(b2, t));
+      g.push(gt); mh.push(mhat); sv.push(Math.sqrt(vhat)); ratio.push(mhat / (Math.sqrt(vhat) + 1e-12));
+    }
+    const tail = ratio.slice(Math.floor(steps / 4));
+    return { g, mh, sv, ratio, meanRatio: tail.reduce((a, b) => a + b, 0) / tail.length, predicted: snr / Math.sqrt(1 + snr * snr) };
+  }
+  // Newton-Schulz quintic used by Muon; acts on each singular value independently.
+  const NS = [3.4445, -4.7750, 2.0315];
+  function nsStep(s) { const q = s * s; return s * (NS[0] + q * (NS[1] + NS[2] * q)); }
+  function nsIter(s, k) { for (let i = 0; i < k; i++) s = nsStep(s); return s; }
+  // Synthetic spectrum sigma_i = i^-p, normalised by its Frobenius norm (as Muon does before iterating).
+  function spectrum(n, p) {
+    const s = []; let f = 0;
+    for (let i = 1; i <= n; i++) { const v = Math.pow(i, -p); s.push(v); f += v * v; }
+    f = Math.sqrt(f);
+    return s.map((v) => v / f);
+  }
+
+  // ---------- chapter 4: stability ----------
+  // RMS of activations through a random ReLU stack. mode 'plain': x <- relu(Wx). mode 'resid': x <- x + W2 relu(W1 rmsnorm(x)).
+  function depthSignal({ depth = 61, gain = 1, mode = 'plain', width = 64, seed = 3 }) {
+    const r = rng(seed), n = width;
+    let x = new Float64Array(n);
+    for (let i = 0; i < n; i++) x[i] = gauss(r);
+    const rms = (v) => { let q = 0; for (let i = 0; i < n; i++) q += v[i] * v[i]; return Math.sqrt(q / n); };
+    let s0 = rms(x); for (let i = 0; i < n; i++) x[i] /= s0;
+    const out = [1];
+    const R3 = Math.sqrt(3), w1 = gain * Math.sqrt(2 / n) * R3, w2 = Math.sqrt(1 / n) * R3; // uniform on [-w, w] has variance w^2/3
+    for (let l = 0; l < depth; l++) {
+      let u = x;
+      if (mode === 'resid') { const s = rms(x) || 1; u = new Float64Array(n); for (let i = 0; i < n; i++) u[i] = x[i] / s; }
+      const h = new Float64Array(n);
+      for (let i = 0; i < n; i++) { let a = 0; for (let j = 0; j < n; j++) a += w1 * (2 * r() - 1) * u[j]; h[i] = a > 0 ? a : 0; }
+      if (mode === 'resid') {
+        const y = new Float64Array(n);
+        for (let i = 0; i < n; i++) { let a = 0; for (let j = 0; j < n; j++) a += w2 * (2 * r() - 1) * h[j]; y[i] = x[i] + a; }
+        x = y;
+      } else x = h;
+      const v = rms(x);
+      out.push(v);
+      if (!isFinite(v) || v === 0) { for (let k = l + 1; k < depth; k++) out.push(v); break; }
+    }
+    return out;
+  }
+  // Floating-point formats.
+  const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+  function f32bits(x) { f32[0] = x; return u32[0] >>> 0; }
+  function f32from(b) { u32[0] = b >>> 0; return f32[0]; }
+  function toF32(x) { const b = f32bits(x); return { value: f32from(b), sign: b >>> 31, exp: (b >>> 23) & 0xff, man: b & 0x7fffff, expBits: 8, manBits: 23 }; }
+  function toBF16(x) {
+    const b = f32bits(x);
+    let hi = b >>> 16;
+    const lo = b & 0xffff;
+    const isSpecial = (b & 0x7f800000) === 0x7f800000;
+    if (!isSpecial && (lo > 0x8000 || (lo === 0x8000 && (hi & 1)))) hi = (hi + 1) & 0xffff;
+    return { value: f32from((hi << 16) >>> 0), sign: hi >>> 15, exp: (hi >>> 7) & 0xff, man: hi & 0x7f, expBits: 8, manBits: 7 };
+  }
+  function roundEven(v) { const f = Math.floor(v), d = v - f; if (d > 0.5) return f + 1; if (d < 0.5) return f; return f % 2 === 0 ? f : f + 1; }
+  function toF16(x) {
+    const mk = (s, e, m) => {
+      let val; if (e === 31) val = m ? NaN : Infinity; else if (e === 0) val = m * Math.pow(2, -24); else val = (1 + m / 1024) * Math.pow(2, e - 15);
+      return { value: s ? -val : val, sign: s, exp: e, man: m, expBits: 5, manBits: 10 };
+    };
+    if (Number.isNaN(x)) return mk(0, 31, 512);
+    const s = (x < 0 || Object.is(x, -0)) ? 1 : 0, a = Math.abs(x);
+    if (a === Infinity) return mk(s, 31, 0);
+    if (a === 0) return mk(s, 0, 0);
+    let e = Math.floor(Math.log2(a));
+    if (a < Math.pow(2, e)) e--; else if (a >= Math.pow(2, e + 1)) e++;
+    if (e < -14) { const m = roundEven(a / Math.pow(2, -24)); return m === 1024 ? mk(s, 1, 0) : mk(s, 0, m); }
+    let m = roundEven((a / Math.pow(2, e) - 1) * 1024);
+    if (m === 1024) { m = 0; e++; }
+    if (e > 15) return mk(s, 31, 0);
+    return mk(s, e + 15, m);
+  }
+  const FORMATS = { fp32: toF32, bf16: toBF16, fp16: toF16 };
+  // Spacing between neighbouring representable numbers at magnitude |x| (normal range).
+  function ulp(fmt, x) {
+    const a = Math.abs(x); if (a === 0 || !isFinite(a)) return NaN;
+    let e = Math.floor(Math.log2(a)); if (a < Math.pow(2, e)) e--; else if (a >= Math.pow(2, e + 1)) e++;
+    const p = { fp32: 23, bf16: 7, fp16: 10 }[fmt];
+    const emin = fmt === 'fp16' ? -14 : -126;
+    return Math.pow(2, Math.max(e, emin) - p);
+  }
+
+  // ---------- chapter 5: MoE router ----------
+  // Router scores l[t][i] = skew * z[i] + noise. Selection uses l + bias (bias never enters the gate value).
+  function moeInit({ N = 32, T = 2048, seed = 11 }) {
+    const r = rng(seed), z = new Float64Array(N), eps = new Float32Array(N * T);
+    for (let i = 0; i < N; i++) z[i] = gauss(r);
+    for (let i = 0; i < N * T; i++) eps[i] = gauss(r);
+    return { N, T, z, eps };
+  }
+  function moeLoad(st, { skew = 1, k = 2, bias = null, zOverride = null }) {
+    const { N, T, eps } = st, z = zOverride || st.z;
+    const counts = new Float64Array(N), P = new Float64Array(N), G = new Float64Array(N);
+    const l = new Float64Array(N), p = new Float64Array(N), sel = new Float64Array(N);
+    for (let t = 0; t < T; t++) {
+      let mx = -Infinity;
+      for (let i = 0; i < N; i++) { l[i] = skew * z[i] + eps[t * N + i]; if (l[i] > mx) mx = l[i]; }
+      let sum = 0;
+      for (let i = 0; i < N; i++) { p[i] = Math.exp(l[i] - mx); sum += p[i]; }
+      for (let i = 0; i < N; i++) { p[i] /= sum; P[i] += p[i]; sel[i] = l[i] + (bias ? bias[i] : 0); }
+      for (let j = 0; j < k; j++) { let bi = 0, bv = -Infinity; for (let i = 0; i < N; i++) if (sel[i] > bv) { bv = sel[i]; bi = i; } counts[bi]++; sel[bi] = -Infinity; }
+      st._p = st._p || new Float32Array(N * T);
+      for (let i = 0; i < N; i++) st._p[t * N + i] = p[i];
+    }
+    const f = new Float64Array(N); let aux = 0, mxl = 0, starved = 0;
+    for (let i = 0; i < N; i++) { f[i] = counts[i] / (T * k); P[i] /= T; }
+    for (let i = 0; i < N; i++) { aux += f[i] * P[i]; const rel = f[i] * N; if (rel > mxl) mxl = rel; if (rel < 0.25) starved++; }
+    // gradient of N * sum_i f_i Pbar_i with respect to z_j (f held fixed, as in the Switch loss)
+    for (let t = 0; t < T; t++) {
+      let dot = 0; for (let i = 0; i < N; i++) dot += f[i] * st._p[t * N + i];
+      for (let j = 0; j < N; j++) { const pj = st._p[t * N + j]; G[j] += pj * (f[j] - dot); }
+    }
+    for (let j = 0; j < N; j++) G[j] *= N * skew / T;
+    return { rel: Array.from(f, (v) => v * N), aux: aux * N, maxRel: mxl, starved, gradZ: G, counts };
+  }
+  // One step of the DeepSeek-V3 rule: lower the bias of overloaded experts, raise it for underloaded ones.
+  function biasStep(bias, counts, gamma) {
+    const N = counts.length; let mean = 0; for (let i = 0; i < N; i++) mean += counts[i]; mean /= N;
+    for (let i = 0; i < N; i++) bias[i] += counts[i] > mean ? -gamma : (counts[i] < mean ? gamma : 0);
+    return bias;
+  }
+
+  // ---------- chapter 6: sharding and checkpoints ----------
+  function gpusForState(params, bytesPerParam, gpuGB, usable) { return params * bytesPerParam / (gpuGB * 1e9 * usable); }
+  // GPipe-style schedule: forward of micro-batch j at stage s in slot j+s; backwards run in reverse after all forwards.
+  function pipeline(p, m) {
+    const slots = 2 * (m + p - 1), grid = [];
+    for (let s = 0; s < p; s++) {
+      const row = new Array(slots).fill(null);
+      for (let j = 0; j < m; j++) { row[j + s] = { kind: 'f', mb: j }; row[(m + p - 1) + (m - 1 - j) + (p - 1 - s)] = { kind: 'b', mb: j }; }
+      grid.push(row);
+    }
+    return { grid, slots, bubble: (p - 1) / (m + p - 1) };
+  }
+  // Young/Daly: checkpoint cost C, mean time between failures M (same unit). Returns interval and wasted fraction.
+  function youngDaly(C, M) { const tau = Math.sqrt(2 * C * M); return { tau, waste: C / tau + tau / (2 * M) }; }
+
+  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, race, adamTrace, NS, nsStep, nsIter, spectrum,
+    depthSignal, toF32, toBF16, toF16, FORMATS, ulp, moeInit, moeLoad, biasStep, gpusForState, pipeline, youngDaly };
+})();
+</script>
+<script>
+(() => {
+  'use strict';
+  const NSVG = 'http://www.w3.org/2000/svg';
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  function S(tag, attrs, ...kids) {
+    const e = document.createElementNS(NSVG, tag);
+    for (const k in attrs || {}) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  }
+  function H(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) {
+      if (attrs[k] == null) continue;
+      if (k === 'class') e.className = attrs[k]; else if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]);
+    }
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  }
+  const VAR = { s1: '--s1', s2: '--s2', s3: '--s3', s4: '--s4', sm: '--muted' };
+  const redraws = [];
+  const widthOf = (host, fallback) => Math.max(280, Math.round(host.clientWidth || fallback || 640));
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- numbers ----------
+  function num(x, d = 3) {
+    if (x == null) return '–';
+    if (x === 0) return '0';
+    if (Number.isNaN(x)) return 'NaN';
+    if (!isFinite(x)) return x > 0 ? '∞' : '−∞';
+    const a = Math.abs(x);
+    if (a >= 1e5 || a < 1e-3) return x.toExponential(Math.max(0, d - 1)).replace(/\.?0+e/, 'e').replace('e+', 'e');
+    let s = x.toPrecision(d);
+    if (s.includes('e')) s = String(Number(s));
+    else if (s.includes('.')) s = s.replace(/\.?0+$/, '');
+    return s;
+  }
+  const commas = (x) => Math.round(x).toLocaleString('en-US');
+  function ticks(lo, hi, n = 5) {
+    const span = hi - lo; if (!(span > 0)) return [lo];
+    const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), e = raw / p;
+    const step = p * (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1), out = [];
+    for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12)));
+    return out;
+  }
+  function logTicks(lo, hi, max = 7) {
+    const a = Math.ceil(Math.log10(lo) - 1e-9), b = Math.floor(Math.log10(hi) + 1e-9), every = Math.max(1, Math.ceil((b - a + 1) / max)), out = [];
+    for (let e = a; e <= b; e++) if ((e - a) % every === 0) out.push(Math.pow(10, e));
+    return out;
+  }
+  const pow10 = (v) => { const e = Math.round(Math.log10(v)); return e === 0 ? '1' : '1e' + e; };
+
+  // ---------- shared chart pieces ----------
+  function legend(host, items) {
+    const box = H('div', { class: 'legend' });
+    for (const it of items) {
+      const sw = H('i', it.box ? { class: 'box' } : null);
+      if (it.box) sw.style.background = `var(${VAR[it.cls] || '--muted'})`; else sw.style.borderColor = `var(${VAR[it.cls] || '--muted'})`;
+      box.append(H('span', null, sw, document.createTextNode(it.name)));
+    }
+    host.append(box);
+  }
+  function tipFor(host) {
+    const t = H('div', { class: 'tip' }); t.hidden = true; host.append(t);
+    return {
+      show(xPx, yPx, head, rows) {
+        t.textContent = '';
+        if (head) t.append(H('div', { text: head }));
+        for (const r of rows) {
+          const line = H('div');
+          if (r.cls) { const k = H('i'); k.style.borderColor = `var(${VAR[r.cls] || '--muted'})`; line.append(k); }
+          line.append(H('b', { text: r.value }), document.createTextNode(' ' + r.name));
+          t.append(line);
+        }
+        t.hidden = false;
+        const w = host.clientWidth, half = t.offsetWidth / 2;
+        t.style.left = Math.max(half, Math.min(w - half, xPx)) + 'px';
+        t.style.top = Math.max(t.offsetHeight + 12, yPx) + 'px';
+      },
+      hide() { t.hidden = true; },
+    };
+  }
+  function tableView(host, head, rows, wasOpen) {
+    const tbl = H('table');
+    tbl.append(H('tr', null, ...head.map((h) => H('th', { text: h }))));
+    for (const r of rows) tbl.append(H('tr', null, ...r.map((v) => H('td', { text: v }))));
+    const d = H('details', { class: 'tbl' }, H('summary', { text: 'Data' }), H('div', null, tbl));
+    if (wasOpen) d.open = true;
+    host.append(d);
+  }
+  function at(svg, host, x, y, W) { const r = svg.getBoundingClientRect(), h = host.getBoundingClientRect(), k = r.width / W; return [r.left - h.left + x * k, r.top - h.top + y * k]; }
+  const nearest = (arr, v) => { let lo = 0, hi = arr.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arr[mid] < v) lo = mid; else hi = mid; } return Math.abs(arr[lo] - v) <= Math.abs(arr[hi] - v) ? lo : hi; };
+
+  // ---------- line chart ----------
+  function lineChart(host, c) {
+    const wasOpen = !!(host.querySelector('details.tbl') || {}).open;
+    host.textContent = '';
+    const W = widthOf(host, c.w), Ht = c.h || 250, m = { l: c.ml || 56, r: c.mr || 14, t: c.yLabel ? 26 : 10, b: c.xLabel ? 40 : 24 };
+    const pw = W - m.l - m.r, ph = Ht - m.t - m.b;
+    const allX = [], allY = [];
+    for (const s of c.series) { for (const v of s.x) allX.push(v); for (const v of s.y) if (isFinite(v) && (!c.yLog || v > 0)) allY.push(v); }
+    const [x0, x1] = c.xDomain || [Math.min(...allX), Math.max(...allX)];
+    const [y0, y1] = c.yDomain || [Math.min(...allY), Math.max(...allY)];
+    const tx = c.xLog ? Math.log10 : (v) => v, ty = c.yLog ? Math.log10 : (v) => v;
+    const sx = (v) => m.l + (tx(v) - tx(x0)) / (tx(x1) - tx(x0)) * pw;
+    const clampY = (v) => (!isFinite(v) || (c.yLog && v <= 0)) ? y0 : Math.max(y0, Math.min(y1, v));
+    const sy = (v) => m.t + ph - (ty(clampY(v)) - ty(y0)) / (ty(y1) - ty(y0)) * ph;
+    const xf = c.xFmt || ((v) => num(v)), yf = c.yFmt || ((v) => num(v));
+    const named = c.series.filter((s) => !s.noLegend);
+    if (named.length > 1) legend(host, named.map((s) => ({ cls: s.cls, name: s.name })));
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': c.label || '', tabindex: 0 });
+    for (const b of c.bands || []) {
+      const r = S('rect', { x: m.l, y: sy(b.y1), width: pw, height: sy(b.y0) - sy(b.y1), fill: 'var(--tint)' });
+      svg.append(r); if (b.label) svg.append(S('text', { x: m.l + pw - 4, y: sy(b.y1) + 12, 'text-anchor': 'end' }, b.label));
+    }
+    const yt = c.yTicks || (c.yLog ? logTicks(y0, y1) : ticks(y0, y1, 4));
+    for (const v of yt) { const y = sy(v); svg.append(S('line', { class: 'g-grid', x1: m.l, x2: m.l + pw, y1: y, y2: y }), S('text', { x: m.l - 8, y: y + 3.5, 'text-anchor': 'end' }, c.yLog && !c.yFmt ? pow10(v) : yf(v))); }
+    const xt = c.xTicks || (c.xLog ? logTicks(x0, x1) : ticks(x0, x1, W < 460 ? 4 : 6));
+    svg.append(S('line', { class: 'g-axis', x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph }));
+    for (const v of xt) svg.append(S('text', { x: sx(v), y: m.t + ph + 15, 'text-anchor': 'middle' }, c.xLog && !c.xFmt ? pow10(v) : xf(v)));
+    if (c.xLabel) svg.append(S('text', { x: m.l + pw / 2, y: Ht - 4, 'text-anchor': 'middle' }, c.xLabel));
+    if (c.yLabel) svg.append(S('text', { x: 0, y: 11 }, c.yLabel));
+    for (const s of c.series) {
+      let d = '', pen = false;
+      for (let i = 0; i < s.x.length; i++) {
+        const v = s.y[i];
+        if (!isFinite(v) && !c.yLog) { pen = false; continue; }
+        d += (pen ? 'L' : 'M') + sx(s.x[i]).toFixed(1) + ' ' + sy(v).toFixed(1); pen = true;
+      }
+      svg.append(S('path', { class: `ln ${s.cls}${s.thin ? ' thin' : ''}`, d }));
+    }
+    for (const n of c.notes || []) svg.append(S('text', { class: 'lbl', x: sx(n.x), y: sy(n.y) + (n.dy || -8), 'text-anchor': n.anchor || 'middle' }, n.text));
+    const cross = S('line', { class: 'g-axis', y1: m.t, y2: m.t + ph, visibility: 'hidden' });
+    const dots = c.series.map((s) => S('circle', { class: `dot f${s.cls[1]}`, r: 4, visibility: 'hidden' }));
+    svg.append(cross, ...dots);
+    host.append(svg);
+    const tip = tipFor(host), base = c.series[c.base || 0];
+    let idx = Math.floor(base.x.length / 2);
+    function showAt(i) {
+      idx = Math.max(0, Math.min(base.x.length - 1, i));
+      const xv = base.x[idx];
+      cross.setAttribute('x1', sx(xv)); cross.setAttribute('x2', sx(xv)); cross.setAttribute('visibility', 'visible');
+      let top = Infinity; const rows = [];
+      c.series.forEach((s, j) => {
+        const jx = nearest(s.x, xv), v = s.y[jx];
+        if (s.noTip || !isFinite(v)) { dots[j].setAttribute('visibility', 'hidden'); return; }
+        dots[j].setAttribute('cx', sx(s.x[jx])); dots[j].setAttribute('cy', sy(v)); dots[j].setAttribute('visibility', s.thin ? 'hidden' : 'visible');
+        top = Math.min(top, sy(v)); rows.push({ cls: s.cls, value: yf(v), name: s.name });
+      });
+      const [px, py] = at(svg, host, sx(xv), isFinite(top) ? top : m.t, W);
+      tip.show(px, py, (c.xName ? c.xName + ' ' : '') + xf(xv), rows);
+    }
+    function hide() { tip.hide(); cross.setAttribute('visibility', 'hidden'); dots.forEach((d) => d.setAttribute('visibility', 'hidden')); }
+    svg.addEventListener('pointermove', (e) => {
+      const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W, f = Math.max(0, Math.min(1, (px - m.l) / pw));
+      const xv = c.xLog ? Math.pow(10, tx(x0) + f * (tx(x1) - tx(x0))) : x0 + f * (x1 - x0);
+      showAt(nearest(base.x, xv));
+    });
+    svg.addEventListener('pointerleave', hide);
+    svg.addEventListener('focus', () => showAt(idx));
+    svg.addEventListener('blur', hide);
+    svg.addEventListener('keydown', (e) => {
+      const step = Math.max(1, Math.round(base.x.length / 40));
+      if (e.key === 'ArrowRight') { showAt(idx + step); e.preventDefault(); } else if (e.key === 'ArrowLeft') { showAt(idx - step); e.preventDefault(); }
+    });
+    if (c.table !== false) {
+      const n = Math.min(12, base.x.length), rows = [];
+      for (let i = 0; i < n; i++) { const j = Math.round(i * (base.x.length - 1) / Math.max(1, n - 1)); rows.push([xf(base.x[j]), ...named.map((s) => yf(s.y[nearest(s.x, base.x[j])]))]); }
+      tableView(host, [c.xName || c.xLabel || 'x', ...named.map((s) => s.name)], rows, wasOpen);
+    }
+  }
+
+  // ---------- grouped bar chart ----------
+  function barChart(host, c) {
+    const wasOpen = !!(host.querySelector('details.tbl') || {}).open;
+    host.textContent = '';
+    const W = widthOf(host, c.w), Ht = c.h || 230, m = { l: c.ml || 44, r: c.mr || 14, t: c.yLabel ? 26 : 12, b: c.xLabel ? 40 : 24 };
+    const pw = W - m.l - m.r, ph = Ht - m.t - m.b, [y0, y1] = c.yDomain, G = c.groups.length, nS = c.series.length;
+    const sy = (v) => m.t + ph - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0) * ph, yf = c.yFmt || ((v) => num(v));
+    if (nS > 1) legend(host, c.series.map((s) => ({ cls: s.cls, name: s.name, box: true })));
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': c.label || '' });
+    const tf = c.tickFmt || yf;
+    for (const v of ticks(y0, y1, 4)) svg.append(S('line', { class: 'g-grid', x1: m.l, x2: m.l + pw, y1: sy(v), y2: sy(v) }), S('text', { x: m.l - 8, y: sy(v) + 3.5, 'text-anchor': 'end' }, tf(v)));
+    const band = pw / G, bw = Math.max(2, Math.min(24, (band - 4) / nS - 2)), tip = tipFor(host);
+    const every = Math.ceil(G / (W < 460 ? 8 : 16));
+    c.groups.forEach((g, gi) => {
+      const cx = m.l + band * (gi + 0.5), total = nS * bw + (nS - 1) * 2, grp = S('g');
+      g.values.forEach((v, si) => {
+        const x = cx - total / 2 + si * (bw + 2), y = sy(v), h = m.t + ph - y, r = Math.min(4, bw / 2, h);
+        if (h > 0.5) grp.append(S('path', { class: `f${c.series[si].cls[1]}`, d: `M${x} ${m.t + ph}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + bw - r}Q${x + bw} ${y} ${x + bw} ${y + r}V${m.t + ph}Z` }));
+        if (v > y1) grp.append(S('text', { class: 'lbl', x: x + bw / 2, y: m.t - 3, 'text-anchor': 'middle' }, yf(v)));
+      });
+      const hit = S('rect', { x: m.l + band * gi, y: m.t, width: band, height: ph, fill: 'transparent', tabindex: 0, 'aria-label': `${c.groupName || ''} ${g.label}: ${g.values.map((v, si) => `${c.series[si].name} ${yf(v)}`).join(', ')}` });
+      const on = () => { grp.setAttribute('opacity', 0.7); const [px, py] = at(svg, host, cx, sy(Math.max(...g.values)), W); tip.show(px, py, `${c.groupName || ''} ${g.label}`.trim(), g.values.map((v, si) => ({ cls: c.series[si].cls, value: yf(v), name: c.series[si].name }))); };
+      const off = () => { grp.removeAttribute('opacity'); tip.hide(); };
+      hit.addEventListener('pointerenter', on); hit.addEventListener('pointerleave', off); hit.addEventListener('focus', on); hit.addEventListener('blur', off);
+      svg.append(grp, hit);
+      if (gi % every === 0) svg.append(S('text', { x: cx, y: m.t + ph + 15, 'text-anchor': 'middle' }, g.label));
+    });
+    svg.append(S('line', { class: 'g-axis', x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph }));
+    if (c.ref) svg.append(S('line', { class: 'g-axis', x1: m.l, x2: m.l + pw, y1: sy(c.ref.y), y2: sy(c.ref.y) }), S('text', { class: 'lbl halo', x: m.l + pw, y: sy(c.ref.y) - 5, 'text-anchor': 'end' }, c.ref.label));
+    if (c.xLabel) svg.append(S('text', { x: m.l + pw / 2, y: Ht - 4, 'text-anchor': 'middle' }, c.xLabel));
+    if (c.yLabel) svg.append(S('text', { x: 0, y: 11 }, c.yLabel));
+    host.append(svg);
+    tableView(host, [c.groupName || '', ...c.series.map((s) => s.name)], c.groups.map((g) => [g.label, ...g.values.map(yf)]), wasOpen);
+  }
+
+  // ---------- small helpers for controls ----------
+  function bind(ids, fn) { for (const id of ids) { const e = document.getElementById(id); if (e) e.addEventListener('input', fn); } redraws.push(fn); fn(); }
+  const val = (id) => parseFloat(document.getElementById(id).value);
+  const out = (id, text) => { const e = document.getElementById(id); if (e) e.textContent = text; };
+
+  // ---------- hero: the run on one axis ----------
+  function drawRun() {
+    const host = $('#fig-run'), V = FN.V3, W = widthOf(host), Ht = 330, ml = 56, mr = 16, pw = W - ml - mr;
+    const A = { t: 26, h: 150 }, B = { t: 214, h: 70 };
+    const sx = (v) => ml + v / V.tokens * pw, syA = (v) => A.t + A.h - v / 2.4e-4 * A.h, syB = (v) => B.t + B.h - v / 16000 * B.h;
+    const xs = [0, V.warmTok / 2, V.warmTok]; for (let i = 1; i <= 400; i++) xs.push(V.warmTok + (V.tokens - V.warmTok) * i / 400);
+    xs.push(V.decayEnd, V.decayEnd + 1e-6, V.lowEnd, V.lowEnd + 1e-6); xs.sort((a, b) => a - b);
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', tabindex: 0, 'aria-label': 'DeepSeek-V3 learning rate and batch size against tokens seen. The rate holds at 2.2e-4 for 10 trillion tokens, then follows a cosine down to 2.2e-5 by 14.3 trillion and ends at 7.3e-6. The batch grows from 3,072 to 15,360 sequences in the first 0.469 trillion tokens.' });
+    svg.append(S('text', { x: 0, y: 11 }, 'learning rate'), S('text', { x: 0, y: B.t - 14 }, 'batch size, sequences of 4K tokens'));
+    for (const v of [0, 1e-4, 2e-4]) svg.append(S('line', { class: 'g-grid', x1: ml, x2: ml + pw, y1: syA(v), y2: syA(v) }), S('text', { x: ml - 8, y: syA(v) + 3.5, 'text-anchor': 'end' }, v ? num(v, 1) : '0'));
+    for (const v of [0, 8000, 16000]) svg.append(S('line', { class: 'g-grid', x1: ml, x2: ml + pw, y1: syB(v), y2: syB(v) }), S('text', { x: ml - 8, y: syB(v) + 3.5, 'text-anchor': 'end' }, v ? commas(v) : '0'));
+    for (const g of [10, V.decayEnd]) svg.append(S('line', { class: 'g-grid', x1: sx(g), x2: sx(g), y1: A.t - 6, y2: B.t + B.h }));
+    svg.append(S('line', { class: 'g-axis', x1: ml, x2: ml + pw, y1: A.t + A.h, y2: A.t + A.h }), S('line', { class: 'g-axis', x1: ml, x2: ml + pw, y1: B.t + B.h, y2: B.t + B.h }));
+    for (let v = 0; v <= 14; v += (W < 460 ? 4 : 2)) svg.append(S('text', { x: sx(v), y: B.t + B.h + 15, 'text-anchor': 'middle' }, v + 'T'));
+    svg.append(S('text', { x: ml + pw / 2, y: Ht - 4, 'text-anchor': 'middle' }, 'tokens seen'));
+    svg.append(S('path', { class: 'ln s1', d: xs.map((x, i) => (i ? 'L' : 'M') + sx(x).toFixed(1) + ' ' + syA(FN.v3LR(x)).toFixed(1)).join('') }));
+    svg.append(S('path', { class: 'ln s2', d: xs.map((x, i) => (i ? 'L' : 'M') + sx(x).toFixed(1) + ' ' + syB(FN.v3Batch(x)).toFixed(1)).join('') }));
+    svg.append(S('text', { class: 'lbl', x: sx(5), y: syA(2.2e-4) - 8, 'text-anchor': 'middle' }, 'constant at 2.2e-4'));
+    if (W >= 520) {
+      svg.append(S('text', { class: 'lbl', x: sx(11.5), y: syA(1.1e-4) + 4, 'text-anchor': 'end' }, 'cosine decay'));
+      svg.append(S('text', { class: 'lbl', x: sx(14.8), y: A.t + 44, 'text-anchor': 'end' }, 'ends at 2.2e-5,'), S('text', { class: 'lbl', x: sx(14.8), y: A.t + 57, 'text-anchor': 'end' }, 'then 7.3e-6'));
+    }
+    svg.append(S('text', { class: 'lbl', x: sx(0.9), y: syB(15360) + 17 }, '3,072 → 15,360 in the first 0.47T'));
+    const cross = S('line', { class: 'g-axis', y1: A.t, y2: B.t + B.h, visibility: 'hidden' }), d1 = S('circle', { class: 'dot f1', r: 4, visibility: 'hidden' }), d2 = S('circle', { class: 'dot f2', r: 4, visibility: 'hidden' });
+    svg.append(cross, d1, d2); host.textContent = ''; host.append(svg);
+    const tip = tipFor(host); let cur = 7;
+    function show(tok) {
+      cur = Math.max(0, Math.min(V.tokens, tok));
+      const lr = FN.v3LR(cur), b = FN.v3Batch(cur);
+      for (const e of [cross, d1, d2]) e.setAttribute('visibility', 'visible');
+      cross.setAttribute('x1', sx(cur)); cross.setAttribute('x2', sx(cur));
+      d1.setAttribute('cx', sx(cur)); d1.setAttribute('cy', syA(lr)); d2.setAttribute('cx', sx(cur)); d2.setAttribute('cy', syB(b));
+      const [px, py] = at(svg, host, sx(cur), syA(lr), W);
+      tip.show(px, py, num(cur, 3) + 'T tokens', [{ cls: 's1', value: num(lr, 2), name: 'learning rate' }, { cls: 's2', value: commas(b), name: 'sequences per batch' }]);
+    }
+    const hide = () => { tip.hide(); for (const e of [cross, d1, d2]) e.setAttribute('visibility', 'hidden'); };
+    svg.addEventListener('pointermove', (e) => { const r = svg.getBoundingClientRect(); show(((e.clientX - r.left) / r.width * W - ml) / pw * V.tokens); });
+    svg.addEventListener('pointerleave', hide); svg.addEventListener('focus', () => show(cur)); svg.addEventListener('blur', hide);
+    svg.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { show(cur + 0.2); e.preventDefault(); } else if (e.key === 'ArrowLeft') { show(cur - 0.2); e.preventDefault(); } });
+    const pts = [0, V.warmTok, V.batchRampEnd, 5, 10, 12.15, V.decayEnd, V.lowEnd + 0.01, V.tokens];
+    tableView(host, ['tokens (T)', 'learning rate', 'batch (sequences)'], pts.map((p) => [num(p, 3), num(FN.v3LR(p), 2), commas(FN.v3Batch(p))]));
+  }
+
+  // ---------- chapter 1 ----------
+  function runCalc() {
+    const N = val('c1-n') * 1e9, D = val('c1-d') * 1e12, G = val('c1-g'), R = val('c1-r') * 1e12, B = val('c1-b') * 1e6;
+    if (![N, D, G, R, B].every((v) => v > 0)) { for (const id of ['c1-flops', 'c1-days', 'c1-gpuh', 'c1-steps']) out(id, '–'); return; }
+    const days = FN.trainDays(N, D, G, R);
+    out('c1-flops', num(6 * N * D, 2) + ' FLOPs'); out('c1-days', days >= 2 ? num(days, 3) + ' days' : num(days * 24, 3) + ' hours');
+    out('c1-gpuh', num(days * 24 * G / 1e6, 3) + 'M'); out('c1-steps', commas(D / B));
+  }
+  function initRun() {
+    bind(['c1-n', 'c1-d', 'c1-g', 'c1-r', 'c1-b'], runCalc);
+    const P = { v3: [37, 14.8, 2048, 343, 61], k2: [32.6, 15.5, 256, 1051, 67] };
+    for (const b of $$('[data-c1]')) b.addEventListener('click', () => { ['c1-n', 'c1-d', 'c1-g', 'c1-r', 'c1-b'].forEach((id, i) => { document.getElementById(id).value = P[b.dataset.c1][i]; }); runCalc(); });
+  }
+
+  // ---------- chapter 2 ----------
+  function drawRace() {
+    const kappa = val('race-k'), deg = val('race-deg');
+    out('race-k-o', String(kappa)); out('race-deg-o', deg + '°');
+    const r = FN.race({ kappa, deg, steps: 200 });
+    const host = $('#fig-race'), W = widthOf(host, 480), Ht = Math.round(W * 0.62), k = W / 10.8, cx = W / 2, cy = Ht / 2;
+    host.textContent = '';
+    legend(host, [{ cls: 's1', name: 'Adam' }, { cls: 's2', name: 'SGD' }]);
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `Paths of Adam and SGD on a valley with curvature ratio ${kappa} rotated ${deg} degrees.` });
+    const world = S('g', { transform: `translate(${cx} ${cy}) scale(${k} ${-k})` });
+    const f0 = r.sgd.loss[0], lv = S('g', { transform: `rotate(${deg})` });
+    for (const q of [1, 0.45, 0.16, 0.04, 0.008]) lv.append(S('ellipse', { cx: 0, cy: 0, rx: Math.sqrt(2 * f0 * q), ry: Math.sqrt(2 * f0 * q / kappa), fill: 'none', class: 'g-axis', 'vector-effect': 'non-scaling-stroke' }));
+    world.append(lv);
+    const poly = (p, cls) => S('polyline', { class: `ln ${cls}`, 'vector-effect': 'non-scaling-stroke', points: p.map((q) => q[0].toFixed(3) + ',' + q[1].toFixed(3)).join(' ') });
+    world.append(poly(r.sgd.path, 's2'), poly(r.adam.path, 's1'));
+    svg.append(S('defs', null, S('clipPath', { id: 'race-clip' }, S('rect', { x: 0, y: 0, width: W, height: Ht }))), S('g', { 'clip-path': 'url(#race-clip)' }, world));
+    const sp = [cx + r.start[0] * k, cy - r.start[1] * k];
+    svg.append(S('circle', { class: 'dot fm', cx: sp[0], cy: sp[1], r: 4 }), S('text', { class: 'lbl', x: sp[0], y: sp[1] - 9, 'text-anchor': 'middle' }, 'start'));
+    svg.append(S('path', { d: `M${cx - 5} ${cy}H${cx + 5}M${cx} ${cy - 5}V${cy + 5}`, style: 'stroke:var(--ink);stroke-width:1.5;fill:none' }), S('text', { class: 'lbl', x: cx, y: Ht - 6, 'text-anchor': 'middle' }, 'the cross marks the minimum'));
+    host.append(svg);
+    const x = Array.from({ length: 201 }, (_, i) => i), rel = (m) => r[m].loss.map((v) => v / f0);
+    lineChart($('#fig-race-loss'), { h: Math.max(220, Ht), ml: 50, label: 'Loss relative to the start, by step, log scale.', xLabel: 'step', yLabel: 'loss ÷ starting loss', xName: 'step', yLog: true, yDomain: [1e-10, 1], yTicks: [1, 1e-2, 1e-4, 1e-6, 1e-8, 1e-10],
+      series: [{ name: 'Adam', cls: 's1', x, y: rel('adam') }, { name: 'SGD', cls: 's2', x, y: rel('sgd') }] });
+  }
+  function drawAdam() {
+    const snr = val('ad-snr'), b1 = val('ad-b1'), b2 = val('ad-b2');
+    out('ad-snr-o', snr.toFixed(2)); out('ad-b1-o', b1.toFixed(2)); out('ad-b2-o', b2.toFixed(3));
+    const t = FN.adamTrace({ snr, b1, b2, steps: 200 }), x = t.g.map((_, i) => i + 1);
+    lineChart($('#fig-adam'), { h: 240, label: 'Gradient samples with Adam\'s two running averages.', xLabel: 'step', xName: 'step', yDomain: [-3.5, 6.5],
+      series: [{ name: 'gradient gₜ', cls: 'sm', thin: true, x, y: t.g }, { name: 'm̂ (mean)', cls: 's1', x, y: t.mh }, { name: '√v̂ (size)', cls: 's2', x, y: t.sv }] });
+    const long = FN.adamTrace({ snr, b1, b2, steps: 4000 });
+    out('ad-meas', long.meanRatio.toFixed(2)); out('ad-pred', long.predicted.toFixed(2));
+  }
+  function drawDecay() {
+    const x = []; for (let e = -3; e <= 1.0001; e += 0.05) x.push(Math.pow(10, e));
+    lineChart($('#fig-decay'), { h: 230, label: 'Weight decay received per step against the gradient size of the weight.', xLabel: 'gradient RMS of the weight', xName: 'gradient RMS', yLabel: 'shrink per step ÷ ηλ', xLog: true, yLog: true, xDomain: [1e-3, 10], yDomain: [0.1, 1000],
+      series: [{ name: 'Adam with L2 in the loss', cls: 's2', x, y: x.map((v) => 1 / v) }, { name: 'AdamW', cls: 's1', x, y: x.map(() => 1) }] });
+  }
+  function drawMuon() {
+    const kIt = val('mu-k'), cond = Math.pow(10, val('mu-cond')), p = val('mu-p');
+    out('mu-k-o', String(kIt)); out('mu-cond-o', num(cond, 2)); out('mu-p-o', p.toFixed(2));
+    const f = Math.sqrt(1 + cond * cond), s1 = FN.nsIter(cond / f, kIt), s2 = FN.nsIter(1 / f, kIt);
+    const host = $('#fig-ellipse'), W = widthOf(host, 480), Ht = 290, R = Math.min(104, W * 0.3), cx = W / 2, cy = 126;
+    host.textContent = '';
+    legend(host, [{ cls: 's1', name: `after ${kIt} iteration${kIt === 1 ? '' : 's'}` }, { cls: 's2', name: 'before' }, { cls: 'sm', name: 'unit circle: all σ = 1' }]);
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `After ${kIt} iterations the singular values are ${s1.toFixed(2)} and ${s2.toFixed(2)}.` });
+    svg.append(S('circle', { cx, cy, r: R, fill: 'none', class: 'ln sm thin' }));
+    const g = S('g', { transform: `translate(${cx} ${cy}) rotate(-24)` });
+    g.append(S('ellipse', { cx: 0, cy: 0, rx: cond / f * R, ry: Math.max(0.6, R / f), class: 'ln s2 thin' }), S('ellipse', { cx: 0, cy: 0, rx: s1 * R, ry: Math.max(0.6, s2 * R), class: 'ln s1', style: 'fill:color-mix(in srgb,var(--s1) 12%,transparent)' }), S('line', { class: 'ln s1 thin', x1: -s1 * R, x2: s1 * R, y1: 0, y2: 0 }), S('line', { class: 'ln s1 thin', x1: 0, x2: 0, y1: -s2 * R, y2: s2 * R }));
+    svg.append(g, S('text', { class: 'lbl', x: cx, y: Ht - 22, 'text-anchor': 'middle' }, `σ₁ = ${s1.toFixed(2)}   σ₂ = ${s2.toFixed(2)}`), S('text', { x: cx, y: Ht - 6, 'text-anchor': 'middle' }, `before: σ₁ = ${(cond / f).toFixed(2)}   σ₂ = ${(1 / f).toFixed(2)}`));
+    host.append(svg);
+    const spec = FN.spectrum(16, p);
+    barChart($('#fig-spec'), { h: 290, label: 'Sixteen singular values before and after the iterations.', groupName: 'singular value', xLabel: 'singular value, largest first', yLabel: 'size', yDomain: [0, 1.25], ref: { y: 1, label: 'all equal to 1' },
+      series: [{ name: 'before', cls: 'sm' }, { name: `after ${kIt}`, cls: 's1' }], groups: spec.map((v, i) => ({ label: String(i + 1), values: [v, FN.nsIter(v, kIt)] })), yFmt: (v) => v.toFixed(2) });
+  }
+  function drawNsPoly() {
+    const x = []; for (let e = -3; e <= 0.0001; e += 0.01) x.push(Math.pow(10, e));
+    lineChart($('#fig-nspoly'), { h: 250, label: 'Output singular value against input after one, three and five Newton-Schulz iterations.', xLabel: 'singular value going in', xName: 'σ in', yLabel: 'singular value coming out', xLog: true, xDomain: [1e-3, 1], yDomain: [0, 1.3], yTicks: [0, 0.25, 0.5, 0.75, 1, 1.25],
+      bands: [{ y0: 0.68, y1: 1.134 }], yFmt: (v) => v.toFixed(2),
+      series: [{ name: '1 iteration', cls: 's3', x, y: x.map((v) => FN.nsIter(v, 1)) }, { name: '3 iterations', cls: 's2', x, y: x.map((v) => FN.nsIter(v, 3)) }, { name: '5 iterations', cls: 's1', x, y: x.map((v) => FN.nsIter(v, 5)) }] });
+  }
+
+  // ---------- chapter 3 ----------
+  function drawSched() {
+    const warm = val('sc-warm') / 100, floor = val('sc-floor') / 100;
+    out('sc-warm-o', (warm * 100).toFixed(1).replace('.0', '') + '%'); out('sc-floor-o', Math.round(floor * 100) + '%');
+    const x = [0, 0.005, 0.0126, FN.V3.warmTok, FN.K2.warmTok, 0.05, 0.1]; for (let i = 1; i <= 310; i++) x.push(i * 0.05); x.push(14.3, 14.633, 14.634, 14.8); x.sort((a, b) => a - b);
+    const xa = x.filter((v) => v <= 14.8);
+    lineChart($('#fig-sched'), { h: 260, label: 'Learning-rate schedules of DeepSeek-V3 and Kimi K2 with a textbook warm-up and cosine line.', xLabel: 'tokens seen (trillions)', xName: 'tokens (T)', yLabel: 'learning rate', xDomain: [0, 15.5], yDomain: [0, 2.4e-4], yTicks: [0, 5e-5, 1e-4, 1.5e-4, 2e-4], yFmt: (v) => (v === 0 ? '0' : num(v, 2)), base: 1,
+      series: [{ name: 'DeepSeek-V3', cls: 's1', x: xa, y: xa.map(FN.v3LR) }, { name: 'Kimi K2', cls: 's2', x, y: x.map(FN.k2LR) }, { name: 'warm-up + cosine', cls: 's3', x: xa, y: xa.map((v) => FN.cosineLR(v / 14.8, warm, 2.2e-4, floor)) }] });
+  }
+
+  // ---------- chapter 4 ----------
+  function drawDepth() {
+    const g = val('dp-gain'), L = val('dp-depth');
+    out('dp-gain-o', g.toFixed(2)); out('dp-depth-o', String(L));
+    const x = Array.from({ length: L + 1 }, (_, i) => i);
+    const plain = FN.depthSignal({ depth: L, gain: g, mode: 'plain' }), resid = FN.depthSignal({ depth: L, gain: g, mode: 'resid' });
+    const D = Math.max(3, Math.ceil(Math.abs(L * Math.log10(g)) + 0.3));
+    lineChart($('#fig-depth'), { h: 270, label: 'Activation RMS by layer for a plain stack and a pre-norm residual stack.', xLabel: 'layer', xName: 'layer', yLabel: 'activation RMS (input = 1)', yLog: true, yDomain: [Math.pow(10, -D), Math.pow(10, D)],
+      series: [{ name: 'plain stack', cls: 's2', x, y: plain }, { name: 'plain, formula', cls: 's2', thin: true, noLegend: true, noTip: true, x, y: x.map((l) => Math.pow(g, l)) },
+        { name: 'pre-norm residual', cls: 's1', x, y: resid }, { name: 'residual, formula', cls: 's1', thin: true, noLegend: true, noTip: true, x, y: x.map((l) => Math.sqrt(1 + l * g * g)) }] });
+  }
+  function drawFloat() {
+    const host = $('#fl-out'), raw = $('#fl-x').value.trim().replace(/,/g, ''), x = raw === '' ? NaN : Number(raw);
+    host.textContent = '';
+    if (Number.isNaN(x)) { host.append(H('div', { class: 'cap', text: 'Type a number such as 0.1 or 3e-5.' })); return; }
+    for (const [name, fmt] of [['FP32', 'fp32'], ['BF16', 'bf16'], ['FP16', 'fp16']]) {
+      const o = FN.FORMATS[fmt](x), cells = H('div', { class: 'cells', 'aria-label': `${name} bit pattern` });
+      const bits = String(o.sign) + o.exp.toString(2).padStart(o.expBits, '0') + o.man.toString(2).padStart(o.manBits, '0');
+      bits.split('').forEach((b, i) => cells.append(H('span', { class: i === 0 ? 'sg' : i <= o.expBits ? 'ex' : '', text: b })));
+      const err = x === 0 || !isFinite(o.value) ? null : Math.abs(o.value - x) / Math.abs(x);
+      const note = !isFinite(o.value) && isFinite(x) ? 'overflows to infinity' : (o.value === 0 && x !== 0 ? 'underflows to zero' : (err === 0 || err === null ? 'exact' : 'relative error ' + num(err, 2)));
+      const v = H('div', { class: 'val' }, document.createTextNode('stores '), H('b', { text: num(o.value, fmt === 'fp32' ? 9 : 6) }), document.createTextNode(' · ' + note));
+      host.append(H('div', { class: 'bitrow' }, H('div', { text: name }), cells, v));
+    }
+  }
+  function drawLost() {
+    const u = Math.pow(10, val('fl-lr')), host = $('#fl-lost');
+    out('fl-lr-o', num(u, 2)); host.textContent = '';
+    for (const [name, fmt] of [['FP32', 'fp32'], ['BF16', 'bf16'], ['FP16', 'fp16']]) {
+      const got = FN.FORMATS[fmt](1 + u).value, kept = got !== 1;
+      host.append(H('div', { class: kept ? 'ok' : 'no' }, H('b', { text: `${name}: ${kept ? 'kept' : 'lost'}` }), document.createTextNode(kept ? `weight becomes ${num(got, 9)}` : `weight stays 1; needs at least ${num(FN.ulp(fmt, 1) / 2, 2)}`)));
+    }
+  }
+
+  // ---------- chapter 5 ----------
+  const moe = { st: null, bias: null, z: null, steps: 0, timer: 0 };
+  function moeReset() { moe.bias = new Float64Array(32); moe.z = Float64Array.from(moe.st.z); moe.steps = 0; }
+  function moeEval() { return FN.moeLoad(moe.st, { skew: val('moe-skew'), k: 2, bias: moe.bias, zOverride: moe.z }); }
+  function drawMoe(r) {
+    r = r || moeEval();
+    out('moe-skew-o', val('moe-skew').toFixed(2));
+    barChart($('#fig-moe'), { h: 240, label: 'Share of tokens each of 32 experts receives, relative to a fair share.', groupName: 'expert', xLabel: 'expert', yLabel: 'tokens received ÷ fair share', yDomain: [0, 6], ref: { y: 1, label: 'fair share' }, yFmt: (v) => v.toFixed(2) + '×', tickFmt: (v) => v + '×',
+      series: [{ name: 'load', cls: 's1' }], groups: r.rel.map((v, i) => ({ label: String(i + 1), values: [v] })) });
+    out('moe-max', r.maxRel.toFixed(2) + '× fair'); out('moe-starved', `${r.starved} of 32`); out('moe-auxv', r.aux.toFixed(2)); out('moe-steps', String(moe.steps));
+  }
+  function moeRun(kind) {
+    cancelAnimationFrame(moe.timer);
+    let left = 200;
+    const one = () => {
+      const r = moeEval();
+      if (kind === 'bias') FN.biasStep(moe.bias, r.counts, 0.02); else for (let i = 0; i < 32; i++) moe.z[i] -= 2 * r.gradZ[i];
+      moe.steps++; left--;
+    };
+    if (reduceMotion) { while (left > 0) one(); drawMoe(); return; }
+    const frame = () => { for (let i = 0; i < 4 && left > 0; i++) one(); drawMoe(); if (left > 0) moe.timer = requestAnimationFrame(frame); };
+    frame();
+  }
+  function initMoe() {
+    moe.st = FN.moeInit({ N: 32, T: 2048 }); moeReset();
+    $('#moe-skew').addEventListener('input', () => { cancelAnimationFrame(moe.timer); drawMoe(); });
+    $('#moe-bias').addEventListener('click', () => moeRun('bias'));
+    $('#moe-aux').addEventListener('click', () => moeRun('aux'));
+    $('#moe-reset').addEventListener('click', () => { cancelAnimationFrame(moe.timer); moeReset(); drawMoe(); });
+    drawMoe();
+  }
+
+  // ---------- chapter 6 ----------
+  function memCalc() {
+    const P = val('mem-p') * 1e9, bpp = val('mem-w') + val('mem-g') + parseFloat($('#mem-o').value), gb = val('mem-gb'), use = val('mem-use') / 100;
+    out('mem-use-o', Math.round(use * 100) + '%');
+    if (!(P > 0 && gb > 0)) { for (const id of ['mem-bpp', 'mem-tb', 'mem-gpus']) out(id, '–'); return; }
+    out('mem-bpp', String(bpp)); out('mem-tb', num(P * bpp / 1e12, 3) + ' TB'); out('mem-gpus', commas(Math.ceil(FN.gpusForState(P, bpp, gb, use))));
+  }
+  function initMem() {
+    bind(['mem-p', 'mem-w', 'mem-g', 'mem-o', 'mem-gb', 'mem-use'], memCalc);
+    const P = { v3: [671, 80], k2: [1040, 80], k2b: [1040, 180] };
+    for (const b of $$('[data-mem]')) b.addEventListener('click', () => { $('#mem-p').value = P[b.dataset.mem][0]; $('#mem-gb').value = P[b.dataset.mem][1]; memCalc(); });
+  }
+  const CUTS = {
+    dp: ['Data parallel', 'Each GPU holds a full copy of the model and a slice of the batch. Gradients are averaged once per step. It only works once a copy fits; ZeRO-1 goes one step further and splits the optimiser state across the copies.'],
+    tp: ['Tensor parallel', 'Every weight matrix is cut across GPUs. Activations cross the network inside every layer, so this wants the fastest links and usually stays within a node.'],
+    pp: ['Pipeline parallel', 'Layers are cut into consecutive stages. Activations cross once per stage boundary, but stages wait for one another: the bubble below.'],
+    ep: ['Expert parallel', 'The experts of each MoE layer are spread across GPUs. Tokens travel to the GPU that holds their expert and back, an all-to-all exchange per layer. Uneven routing becomes uneven load.'],
+    cp: ['Context parallel', 'The sequence is cut along its length. Each GPU holds part of the tokens and attention exchanges keys and values. Used for long contexts.'],
+  };
+  let cutMode = 'dp';
+  function drawCuts(mode) {
+    cutMode = mode = mode || cutMode;
+    const host = $('#fig-cuts'), W = widthOf(host), Ht = 200; host.textContent = '';
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `${CUTS[mode][0]}: ${CUTS[mode][1]}` });
+    const rect = (x, y, w, h, cls) => svg.append(S('rect', { x, y, width: Math.max(1, w), height: h, rx: 3, class: cls }));
+    const half = (x, y, w, h) => { rect(x, y, w / 2 - 1, h, 'ga'); rect(x + w / 2 + 1, y, w / 2 - 1, h, 'gb'); };
+    const bw = Math.max(50, W * 0.15), x0 = 12 + bw + Math.max(16, W * 0.045), x1 = W - 30, rows = [34, 74, 114, 154];
+    svg.append(S('text', { x: 12, y: 20 }, 'batch'));
+    rows.forEach((y, i) => { if (mode === 'cp') half(12, y, bw, 26); else rect(12, y, bw, 26, mode === 'dp' ? (i < 2 ? 'ga' : 'gb') : 'gn'); });
+    const model = (x, w, pick) => {
+      const dw = w * 0.34, ew = (w - dw - 8 - 12) / 4;
+      rows.forEach((y, l) => {
+        const cd = pick(l, -1);
+        if (cd === 'half') half(x, y, dw, 26); else rect(x, y, dw, 26, cd);
+        for (let e = 0; e < 4; e++) { const ex = x + dw + 8 + e * (ew + 4), ce = pick(l, e); if (ce === 'half') half(ex, y, ew, 26); else rect(ex, y, ew, 26, ce); }
+      });
+      svg.append(S('text', { x, y: 20 }, w > 230 ? 'dense weights' : 'dense'), S('text', { x: x + dw + 8, y: 20 }, 'experts'));
+    };
+    if (mode === 'dp') { const w = (x1 - x0 - 14) / 2; model(x0, w, () => 'ga'); model(x0 + w + 14, w, () => 'gb'); }
+    else model(x0, x1 - x0, mode === 'tp' ? () => 'half' : mode === 'pp' ? (l) => (l < 2 ? 'ga' : 'gb') : mode === 'ep' ? (l, e) => (e < 0 ? 'gn' : e % 2 ? 'gb' : 'ga') : () => 'gn');
+    rows.forEach((y, l) => svg.append(S('text', { x: W - 2, y: y + 17, 'text-anchor': 'end' }, 'L' + (l + 1))));
+    host.append(svg);
+    const note = $('#cut-note'); note.textContent = ''; note.append(H('b', { text: CUTS[mode][0] }), document.createTextNode(CUTS[mode][1]));
+    for (const b of $$('[data-cut]')) b.setAttribute('aria-pressed', String(b.dataset.cut === mode));
+  }
+  function drawPipe() {
+    const p = val('pp-p'), mb = val('pp-m'); out('pp-p-o', String(p)); out('pp-m-o', String(mb));
+    const g = FN.pipeline(p, mb), host = $('#fig-pipe'), W = widthOf(host), ml = 58, cw = Math.min(28, (W - ml - 4) / g.slots), ch = 18, Ht = p * (ch + 2) + 24;
+    host.textContent = '';
+    legend(host, [{ cls: 's1', name: 'forward', box: true }, { cls: 's2', name: 'backward', box: true }]);
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `Pipeline schedule with ${p} stages and ${mb} micro-batches: ${(g.bubble * 100).toFixed(0)} percent of GPU time is idle.` });
+    g.grid.forEach((row, s) => {
+      const y = 2 + s * (ch + 2);
+      svg.append(S('text', { x: ml - 8, y: y + 13, 'text-anchor': 'end' }, 'stage ' + (s + 1)));
+      row.forEach((c, t) => {
+        const x = ml + t * cw;
+        svg.append(S('rect', { x: x + 1, y, width: Math.max(1, cw - 2), height: ch, rx: 2, class: c ? (c.kind === 'f' ? 'pf' : 'pb') : 'pi' }));
+        if (c && cw >= 17) svg.append(S('text', { x: x + cw / 2, y: y + 13, 'text-anchor': 'middle', style: 'fill:#fff' }, String(c.mb + 1)));
+      });
+    });
+    svg.append(S('text', { x: ml, y: Ht - 4 }, 'time →'));
+    host.append(svg);
+    out('pp-bubble', (g.bubble * 100).toFixed(1) + '%');
+  }
+  function ckCalc() {
+    const nodes = val('ck-nodes'), mtbf = val('ck-mtbf'), C = val('ck-cost');
+    if (!(nodes > 0 && mtbf > 0 && C > 0)) { for (const id of ['ck-m', 'ck-tau', 'ck-waste']) out(id, '–'); return; }
+    const M = mtbf * 1440 / nodes, r = FN.youngDaly(C, M), dur = (min) => (min >= 120 ? num(min / 60, 3) + ' hours' : num(min, 3) + ' minutes');
+    out('ck-m', dur(M)); out('ck-tau', dur(r.tau)); out('ck-waste', (Math.min(1, r.waste) * 100).toFixed(1) + '%');
+  }
+
+  // ---------- chapter 7 ----------
+  const EXPERIMENTS = [
+    { id: 'E1', title: 'AdamW by hand', ch: 'optimisers', where: 'Chapter 2', q: 'Is AdamW really the four lines of chapter 2?',
+      predict: 'A hand-written AdamW follows torch.optim.AdamW step for step. The loss curves differ only by floating-point noise.',
+      ask: 'Experiment E1. Write AdamW from scratch as a torch.optim.Optimizer subclass, using only the update equations: bias-corrected first and second moments, and weight decay applied outside the normaliser. Train the default model twice with the same seed for 300 steps, once with torch.optim.AdamW and once with the hand-written class. Series: validation loss of each. Numbers: max_abs_train_loss_difference over all logged steps.' },
+    { id: 'E2', title: 'Decay inside or outside', ch: 'optimisers', where: 'Chapter 2', q: 'Does L2 inside Adam decay weights unevenly?',
+      predict: 'With L2 in the loss, matrices with large gradients end with larger norms than under AdamW, because their decay was divided by √v. The ratio of final norms rises with gradient size.',
+      ask: 'Experiment E2. Compare torch.optim.Adam(weight_decay=0.1), where decay enters the gradient, with torch.optim.AdamW(weight_decay=0.1). Same seed, 1,000 steps. At the end record, for every 2D weight matrix, its Frobenius norm under each optimiser and its mean gradient RMS over the run. Series: validation loss of each optimiser. Numbers: correlation between log gradient RMS and log(norm under Adam+L2 / norm under AdamW), plus the smallest and largest of those ratios.' },
+    { id: 'E3', title: 'Warm-up on and off', ch: 'schedule', where: 'Chapter 3', q: 'What does skipping the warm-up cost?',
+      predict: 'At a high peak rate the runs without warm-up spike or diverge in the first steps, and the warmed-up runs do not. At a modest rate the difference is small.',
+      ask: 'Experiment E3. Four variants: peak learning rate 3e-3 and 1e-2, each with 0 and with 100 warm-up steps, cosine decay after. Three seeds each, 600 steps. Series: seed-averaged training loss for the four variants. Numbers: for each variant the highest training loss seen after step 5, and how many of its seeds ended with a loss above the starting loss.' },
+    { id: 'E4', title: 'Muon against AdamW', ch: 'optimisers', where: 'Chapter 2', q: 'Does orthogonalising updates save steps on a small model?',
+      predict: 'Muon reaches a given validation loss in fewer steps than AdamW. The margin on a model this small is uncertain; the published 2× is for models a hundred times larger.',
+      ask: 'Experiment E4. Variant A: AdamW on everything. Variant B: Muon on the hidden 2D weight matrices (use torch.optim.Muon if this PyTorch has it, otherwise implement it from the PyTorch documentation: Nesterov momentum 0.95, five Newton-Schulz iterations with coefficients 3.4445, -4.7750, 2.0315, decoupled weight decay) and AdamW on embeddings, output head, gains and biases. Tune only the learning rate of each, over three values, and keep the best. Series: validation loss of the best A and best B. Numbers: steps for each to reach the best loss A achieves, and for one MLP weight in B at step 200 the ratio of largest to median singular value of the update before and after orthogonalisation.' },
+    { id: 'E5', title: 'Init gain and depth', ch: 'stability', where: 'Chapter 4', q: 'Does signal size follow gᴸ without normalisation?',
+      predict: 'Without normalisation or residuals, activation size by layer follows a straight line on a log scale with slope log g. With pre-norm residual blocks it barely moves with g.',
+      ask: 'Experiment E5. Build a 24-layer version of the model at width 128. Four variants at initialisation only, no training: weight init scaled by 0.7 and by 1.4, each as a plain stack (no residual connections, no normalisation) and as the normal pre-norm residual model. Push one batch through and record the RMS of the activations after every layer. Set y_log true. Series: RMS by layer for the four variants, x = layer. Numbers: fitted per-layer growth factor for each variant.' },
+    { id: 'E6', title: 'Where sixteen bits break', ch: 'stability', where: 'Chapter 4', q: 'Can the weights themselves live in BF16?',
+      predict: 'FP32 and BF16 autocast with FP32 master weights train alike. With the weights stored in BF16, most updates are rounded away and training stalls or crawls.',
+      ask: 'Experiment E6. Three variants, same seed: (a) everything FP32; (b) torch.autocast with bfloat16 for the forward and backward pass, FP32 weights and optimiser; (c) the model weights themselves cast to bfloat16 and updated in place, no FP32 copy. Series: validation loss of each. Numbers: for variant (c) at step 100, the fraction of weight entries whose value did not change after the optimiser step; the same fraction for (a).' },
+    { id: 'E7', title: 'Keeping experts busy', ch: 'router', where: 'Chapter 5', q: 'Does a router collapse without balancing?',
+      predict: 'Without balancing, expert load is uneven and some experts are nearly unused. Either rule brings the busiest expert close to its fair share.',
+      ask: 'Experiment E7. Replace each MLP with a mixture of 8 experts, top-2 routing with a linear router, each expert a quarter the width of the original MLP. Three variants: no balancing; the Switch auxiliary loss alpha * N * sum(f_i * P_i) with alpha 0.01; the DeepSeek-V3 rule, a per-expert bias added to the scores for selection only and moved by 0.001 per step against the load. 1,000 steps. Series: for the last layer at the end of training, tokens received by each expert divided by the fair share, experts sorted from busiest to idlest, one series per variant, x = rank. Numbers: busiest-to-fair ratio and final validation loss for each variant.' },
+    { id: 'E8', title: 'Two GPUs, one run', ch: 'sharding', where: 'Chapter 6', q: 'Do data parallelism and a restart leave the run unchanged?', needs: 'needs two GPUs',
+      predict: 'With the same global batch, one GPU and two GPUs give the same loss curve and about twice the tokens per second. A run killed and resumed from a checkpoint continues without a jump in the loss.',
+      ask: 'Experiment E8. Needs a machine with at least two GPUs. Variant A: one GPU, batch 64. Variant B: DistributedDataParallel on two GPUs, 32 per GPU, same seed and data order. Variant C: variant B, saving a full checkpoint (weights, optimiser state, step, data position, RNG state) every 100 steps, killed at step 450 and resumed from the last checkpoint. 800 steps. Series: training loss of A, B and C. Numbers: tokens per second for A and B, and the largest loss jump in C between the steps on either side of the restart.' },
+  ];
+  function seriesChart(host, r) {
+    const cls = ['s1', 's2', 's3', 's4'];
+    const series = (r.series || []).slice(0, 4).map((s, i) => ({ name: String(s.name), cls: cls[i], x: s.x.map(Number), y: s.y.map(Number) }));
+    if (!series.length) return;
+    lineChart(host, { h: 250, label: `Measured result of ${r.id}`, xLabel: String(r.x_label || 'x'), xName: String(r.x_label || 'x'), yLabel: String(r.y_label || 'y'), yLog: !!r.y_log, series });
+  }
+  let lastResults = [];
+  function drawExperiments(results) {
+    lastResults = results = results || lastResults;
+    const host = $('#exp-list'), by = {}; host.textContent = '';
+    for (const r of results) if (r && r.id) by[r.id] = r;
+    let done = 0; const pending = [];
+    for (const e of EXPERIMENTS) {
+      const r = by[e.id]; if (r) done++;
+      const res = H('div', { class: 'result' });
+      if (r) {
+        const fig = H('div', { class: 'chart' }); res.append(H('div', { class: 'eyebrow', text: `What happened · ${r.date || ''} · ${r.hardware || ''} · ${r.model || ''}` }), fig);
+        pending.push([fig, r]); // drawn once the card is in the page, so the chart can measure its width
+        if (r.numbers) { const t = H('table', { class: 'nums' }); for (const k in r.numbers) t.append(H('tr', null, H('td', { text: k.replace(/_/g, ' ') }), H('td', { text: typeof r.numbers[k] === 'number' ? num(r.numbers[k], 4) : String(r.numbers[k]) }))); res.append(t); }
+        if (r.summary) res.append(H('p', { class: 'summary', text: String(r.summary) }));
+        if (r.notes) res.append(H('p', { class: 'cap', text: 'Notes: ' + String(r.notes) }));
+      } else res.append(H('div', { class: 'none', text: 'No result yet. Run it and the measured curve goes here.' }));
+      const pre = H('pre', { id: 'prompt-' + e.id, text: e.ask });
+      const copy = H('button', { type: 'button', 'data-copy': 'prompt-' + e.id, text: 'Copy prompt' });
+      host.append(H('article', { class: 'card', id: 'exp-' + e.id.toLowerCase() },
+        H('header', null, H('span', { class: 'id', text: e.id }), H('h3', { text: e.title }), H('span', { class: 'pill' + (r ? ' done' : ''), text: r ? 'run' : 'not run yet' }), H('span', { class: 'meta' }, H('a', { href: '#' + e.ch, text: 'tests ' + e.where }), document.createTextNode(e.needs ? ' · ' + e.needs : ' · laptop'))),
+        H('dl', null, H('dt', { text: 'Question' }), H('dd', { text: e.q }), H('dt', { text: 'Prediction' }), H('dd', { text: e.predict })),
+        H('details', { class: 'prompt' }, H('summary', { text: 'Prompt for the coding agent' }), pre, H('div', { class: 'btns' }, copy)), res));
+    }
+    for (const [fig, r] of pending) seriesChart(fig, r);
+    out('exp-count', `${done} of ${EXPERIMENTS.length}`);
+  }
+  function initCopy() {
+    document.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-copy]'); if (!b) return;
+      const pre = document.getElementById(b.dataset.copy), text = pre.textContent, label = b.textContent;
+      const fail = () => { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected: press copy'; };
+      try { navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = label; }, 1600); }, fail); } catch (e) { fail(); }
+    });
+  }
+
+  // ---------- page ----------
+  function initRail() {
+    const links = $$('.rail a[href^="#"]'), map = new Map(links.map((a) => [a.getAttribute('href').slice(1), a]));
+    if (!('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { links.forEach((a) => a.removeAttribute('aria-current')); const a = map.get(e.target.id); if (a) a.setAttribute('aria-current', 'true'); } }, { rootMargin: '-45% 0px -50% 0px' });
+    for (const id of map.keys()) { const s = document.getElementById(id); if (s) io.observe(s); }
+  }
+  function safe(fn) { try { fn(); } catch (e) { console.error(e); } }
+  function start() {
+    safe(drawRun); redraws.push(drawRun); safe(initRun);
+    safe(() => bind(['race-k', 'race-deg'], drawRace));
+    safe(() => bind(['ad-snr', 'ad-b1', 'ad-b2'], drawAdam));
+    safe(drawDecay); redraws.push(drawDecay);
+    safe(() => bind(['mu-k', 'mu-cond', 'mu-p'], drawMuon));
+    safe(drawNsPoly); redraws.push(drawNsPoly);
+    safe(() => bind(['sc-warm', 'sc-floor'], drawSched));
+    safe(() => bind(['dp-gain', 'dp-depth'], drawDepth));
+    safe(() => { bind(['fl-x'], drawFloat); for (const b of $$('[data-fl]')) b.addEventListener('click', () => { $('#fl-x').value = b.dataset.fl; drawFloat(); }); });
+    safe(() => bind(['fl-lr'], drawLost));
+    safe(initMoe); redraws.push(() => drawMoe()); safe(initMem);
+    safe(() => { for (const b of $$('[data-cut]')) b.addEventListener('click', () => drawCuts(b.dataset.cut)); drawCuts('dp'); redraws.push(() => drawCuts()); });
+    safe(() => bind(['pp-p', 'pp-m'], drawPipe));
+    safe(() => bind(['ck-nodes', 'ck-mtbf', 'ck-cost'], ckCalc));
+    safe(() => drawExperiments([])); safe(initCopy); safe(initRail);
+    let lastW = window.innerWidth, timer = 0;
+    window.addEventListener('resize', () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; clearTimeout(timer); timer = setTimeout(() => { for (const f of redraws) safe(f); if (lastResults.length) safe(() => drawExperiments()); }, 180); });
+    fetch('results.json').then((r) => (r.ok ? r.json() : [])).then((a) => { if (Array.isArray(a) && a.length) drawExperiments(a); }).catch(() => {});
+    const math = () => { if (window.renderMathInElement) window.renderMathInElement(document.body, { delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false }); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', math); else math();
+  }
+  start();
+})();
+</script>
+</body>
+</html>

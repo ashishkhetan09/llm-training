@@ -180,6 +180,13 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </div>
 </div></section>
 
+<style>
+.shapes{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:20px 18px}
+.shape{min-width:0}
+.shape p{font-size:14.5px;line-height:1.45;color:var(--muted);margin:0}
+.shape .shape-k{font:400 12px/1.4 var(--mono);margin:8px 0 4px}
+.shape .shape-k b{color:var(--ink);font-weight:600;margin-right:6px}
+</style>
 <section class="chapter" id="optimisers"><div class="wrap">
 <header>
 <p class="eyebrow">Chapter 2 · Optimisers</p>
@@ -187,24 +194,93 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <h2>AdamW, then Muon</h2>
 </header>
 
+<h3>Slope, curvature and the number κ</h3>
+<div class="prose">
+<p>SGD is one line. \(\theta\) holds the parameters. \(g\) is the gradient: for each parameter, the slope of the loss. \(\eta\) is the learning rate, a single number shared by every parameter.</p>
+</div>
+<div class="math">
+<p>\[ \theta \leftarrow \theta - \eta\,g \]</p>
+</div>
+<div class="prose">
+<p>What limits \(\eta\) is not the slope. It is how quickly the slope changes as you move, which is the curvature.</p>
+<p><b>One parameter.</b> Take the parabola \({L(\theta)=\tfrac12 h\theta^2}\). Its slope is \(h\theta\), and its curvature, the second derivative, is \(h\). A large \(h\) is a narrow parabola with steep walls. A small \(h\) is a wide, shallow one.</p>
+<p><b>Many parameters.</b> The curvature now depends on the direction you move in. The Hessian \(H\) is the table of all second derivatives of the loss. It answers one question: if the parameters move by \(\Delta\theta\), how does the gradient change? To first order it changes by \({H\,\Delta\theta}\).</p>
+<p>\(H\) is symmetric, so it has perpendicular eigenvectors: the directions \(v\) with \({Hv=\lambda v}\). Along an eigenvector the loss curves like a plain parabola, and the eigenvalue \(\lambda\) is its curvature. The condition number \(\kappa\) is the largest of these curvatures divided by the smallest.</p>
+</div>
+<div class="math">
+<h4>Gradient, Hessian, condition number</h4>
+<p>\[ g_i=\frac{\partial L}{\partial\theta_i},\qquad H_{ij}=\frac{\partial^2 L}{\partial\theta_i\,\partial\theta_j} \]</p>
+<p>\[ \kappa=\frac{\lambda_{\max}(H)}{\lambda_{\min}(H)} \]</p>
+<p>In words: \(\kappa\) is the largest eigenvalue of the Hessian divided by its smallest. The gradient is a vector and has no eigenvalues, so \(\kappa\) cannot belong to it. It belongs to the Hessian, the matrix that says how the gradient changes. The definition assumes a bowl, where every eigenvalue is positive.</p>
+</div>
+<figure class="fig">
+<h4>Four shapes, four values of κ</h4>
+<div class="shapes">
+<div class="shape">
+<div class="chart dia" data-shape="1" data-label="Level curves of a round bowl are circles. The downhill arrow points straight at the minimum."></div>
+<p class="shape-k"><b>κ = 1</b> Round bowl</p>
+<p>\({L=\tfrac12(x^2+y^2)}\). Both eigenvalues of \(H\) are 1. Straight downhill is straight at the minimum.</p>
+</div>
+<div class="shape">
+<div class="chart dia" data-shape="4" data-label="Level curves of an oval bowl are ellipses twice as long as wide. The downhill arrow points to one side of the minimum."></div>
+<p class="shape-k"><b>κ = 4</b> Oval bowl</p>
+<p>\({L=\tfrac12(x^2+4y^2)}\). Eigenvalues 1 and 4. Downhill no longer points at the minimum.</p>
+</div>
+<div class="shape">
+<div class="chart dia" data-shape="100" data-label="Level curves of a narrow valley are ellipses ten times as long as wide. The downhill arrow points across the valley at the far wall."></div>
+<p class="shape-k"><b>κ = 100</b> Narrow valley</p>
+<p>\({L=\tfrac12(x^2+100y^2)}\). Eigenvalues 1 and 100. Downhill points at the far wall, not along the valley.</p>
+</div>
+<div class="shape">
+<div class="chart dia" data-shape="inf" data-label="Level curves of a level canyon are parallel straight lines. The downhill arrow points straight at the floor."></div>
+<p class="shape-k"><b>κ = ∞</b> Level canyon</p>
+<p>\({L=\tfrac12y^2}\). Eigenvalues 0 and 1. The loss does not change along the floor, drawn as the heavy line.</p>
+</div>
+</div>
+<figcaption>Each panel looks down on the loss and draws lines of equal loss. For \({\tfrac12(x^2+\kappa y^2)}\) they are ellipses \(\sqrt\kappa\) times as long as wide. The cross marks the minimum. The arrow is the downhill direction from the dot, which is the direction SGD steps in. It shows direction only, not the size of a step.</figcaption>
+</figure>
+<div class="prose">
+<p>Two of these need a second look. A hemisphere is a round bowl too, and at its bottom \({\kappa=1}\). It is not a parabola, though, so its Hessian changes from place to place: at horizontal distance \(r\) from the bottom of a hemisphere of radius \(R\), \({\kappa=1/(1-r^2/R^2)}\). That is 1.33 halfway to the rim and unbounded at the rim, where the wall is vertical. \(\kappa\) always describes one place on the loss.</p>
+<p>The level canyon has \({\kappa=\infty}\), and it is harmless. Every point on its floor is equally low, so there is nothing to gain along it and gradient descent never moves that way. What costs steps is the smallest curvature that is not zero, so in practice the ratio is taken over the directions in which the loss does change. The slow case is the narrow valley: its floor is almost level but still curves up gently towards one lowest point.</p>
+</div>
+<div class="math">
+<h4>Why κ sets SGD's speed</h4>
+<p>One parameter, \({L=\tfrac12 h\theta^2}\). A step of SGD multiplies the distance from the minimum by a fixed number:</p>
+<p>\[ \theta_{t+1}=\theta_t-\eta\,h\,\theta_t=(1-\eta h)\,\theta_t \]</p>
+<p>The distance shrinks only if \({|1-\eta h|\lt 1}\), which means \({\eta\lt 2/h}\). Above that, every step lands higher up the opposite wall than it started.</p>
+<p>Many parameters. On a bowl \({L=\tfrac12\theta^\top H\theta}\) the same thing happens along each eigenvector separately, with \({h=\lambda_i}\). Write \(e_i\) for the distance from the minimum along eigenvector \(i\):</p>
+<p>\[ e_i(t)=(1-\eta\lambda_i)^t\,e_i(0) \]</p>
+<p>There is one \(\eta\) for all directions, so the steepest one sets it: \({\eta\lt 2/\lambda_{\max}}\). Take \({\eta=1/\lambda_{\max}}\). Each step, the flattest direction then keeps this fraction of its distance:</p>
+<p>\[ 1-\frac{\lambda_{\min}}{\lambda_{\max}}=1-\frac1\kappa \]</p>
+<p>At \({\kappa=100}\) that is 0.99 per step: 100 steps to come down to 37% of the starting distance, and about 460 to reach 1%. The number of steps SGD needs grows in proportion to \(\kappa\).</p>
+</div>
+
 <h3>What per-parameter scaling buys</h3>
 <div class="prose">
-<p>SGD steps along the gradient, \(\theta \leftarrow \theta - \eta g\). On a loss whose curvature differs by a factor \(\kappa\) between two directions, the steep one caps the learning rate (\(\eta \lt 2/\kappa\) below), so the flat one needs on the order of \(\kappa\) steps. Adam divides each coordinate's step by a running estimate of that coordinate's gradient size. When steep and flat line up with the coordinate axes, \(\kappa\) drops out entirely.</p>
+<p>Adam's answer is a separate step size for each parameter. It divides each parameter's step by a running estimate of the size of that parameter's gradient. The next section has the details.</p>
+<p>Take the narrow valley, \({L=\tfrac12(x^2+\kappa y^2)}\). Its gradient is \((x,\ \kappa y)\), so the steep coordinate sees gradients \(\kappa\) times larger. Divide each coordinate by the size of its own gradient and that factor cancels: each coordinate moves by about \(\eta\) towards the minimum on every step, whatever its curvature. \(\kappa\) has dropped out.</p>
+<p>The cancellation needs the steep direction and the flat direction to each be a single coordinate, which is the same as \(H\) being diagonal. Rotate the valley and every coordinate mixes steep and flat, and no rescaling of coordinates can separate them. The second slider below does that.</p>
 </div>
 <figure class="fig">
 <h4>SGD and Adam on one valley</h4>
 <div class="ctl">
-<label>Curvature ratio κ <output id="race-k-o">100</output><input type="range" id="race-k" min="2" max="300" step="1" value="100"></label>
+<label>Condition number κ <output id="race-k-o">100</output><input type="range" id="race-k" min="2" max="300" step="1" value="100"></label>
 <label>Valley rotated by <output id="race-deg-o">0°</output><input type="range" id="race-deg" min="0" max="45" step="1" value="0"></label>
 </div>
 <div class="two">
 <div class="chart dia" id="fig-race"></div>
 <div class="chart" id="fig-race-loss"></div>
 </div>
-<figcaption>\(f(p)=\tfrac12 p^\top A p\) with curvatures 1 and κ, 200 steps. SGD runs at 1.5/κ (it diverges at 2/κ), Adam at 0.15 decaying linearly to zero. At 0° Adam's path is identical for every κ. Rotate the valley and Adam slows, because it normalises coordinates and the valley no longer follows them.</figcaption>
+<div class="read" aria-live="polite">
+<div>SGD, steep direction, each step<b id="race-steep">–</b></div>
+<div>SGD, flat direction, each step<b id="race-flat">–</b></div>
+<div>SGD steps to reach 1% along the floor<b id="race-n">–</b></div>
+</div>
+<figcaption>The loss is \({L(p)=\tfrac12 p^\top Hp}\), where \(H\) has eigenvalues 1 and κ, run for 200 steps. SGD uses \({\eta=1.5/\kappa}\), just under its limit of \(2/\kappa\). Its zig-zag is the steep direction, whose distance is multiplied by \({1-1.5=-0.5}\) on each step: it swaps sides and halves. Adam uses 0.15, decaying linearly to zero. At 0° Adam's path is identical for every κ. Rotate the valley and Adam slows, because it rescales coordinates and the valley no longer follows them.</figcaption>
 </figure>
 <div class="prose">
-<p>Two things carry over from the toy. A network has a different gradient scale in every layer, and per-coordinate normalisation removes them all with one learning rate, which is a large part of why Adam displaced SGD for transformers. And the normalisation is tied to the coordinate axes. Nothing makes the individual entries of a weight matrix its natural directions. Muon starts from that.</p>
+<p>Is this why transformers are trained with Adam and not SGD? The valley is the textbook mechanism, and one study of real networks points the same way. In transformers the Hessian's spectrum differs sharply from one block of parameters to the next. SGD keeps up with Adam on problems without that property and falls behind on problems that have it. The authors' analysis puts this down to SGD's single learning rate, which is what Adam replaces <a class="src" href="#sources">Hess</a>.</p>
+<p>The toy also shows Adam's limit. Its rescaling is tied to the coordinate axes, and nothing makes the individual entries of a weight matrix its natural directions. Muon starts from that.</p>
 </div>
 
 <h3>Adam on one coordinate</h3>
@@ -711,11 +787,12 @@ Rules
 <li><span class="src">PT</span>PyTorch documentation, <a href="https://docs.pytorch.org/docs/main/generated/torch.optim.Muon.html">torch.optim.Muon</a>.</li>
 <li><span class="src">NV</span>NVIDIA Developer Blog, <a href="https://developer.nvidia.com/blog/advancing-emerging-optimizers-for-accelerated-llm-training-with-nvidia-megatron/">Advancing Emerging Optimizers for Accelerated LLM Training with NVIDIA Megatron</a>, April 2026.</li>
 <li><span class="src">Sw</span>Fedus, Zoph and Shazeer, <a href="https://arxiv.org/abs/2101.03961">Switch Transformers</a>, 2021.</li>
+<li><span class="src">Hess</span>Zhang et al., <a href="https://arxiv.org/abs/2402.16788">Why Transformers Need Adam: A Hessian Perspective</a>, NeurIPS 2024. Cited from its abstract.</li>
 <li>Background for the derivations: <a href="https://arxiv.org/abs/1412.6980">Adam</a> (Kingma and Ba), <a href="https://arxiv.org/abs/1711.05101">AdamW</a> (Loshchilov and Hutter), <a href="https://arxiv.org/abs/2001.08361">the 6ND rule</a> (Kaplan et al.), <a href="https://arxiv.org/abs/1502.01852">He initialisation</a>, <a href="https://arxiv.org/abs/1910.07467">RMSNorm</a> (Zhang and Sennrich), <a href="https://arxiv.org/abs/1811.06965">GPipe</a> (Huang et al.), <a href="https://arxiv.org/abs/1910.02054">ZeRO</a> (Rajbhandari et al.).</li>
 </ul>
 <div class="prose"><p>Tagged numbers were read from their source in December 2026. Every other number is computed on this page; the figures say which assumptions they use.</p></div>
 </div></section>
-<footer><div class="wrap">Pre-training Field Notes · Part 1 of 2 · updated 5 December 2026</div></footer>
+<footer><div class="wrap">Pre-training Field Notes · Part 1 of 2 · updated 10 December 2026</div></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
@@ -971,7 +1048,17 @@ const FN = (() => {
   // Young/Daly: checkpoint cost C, mean time between failures M (same unit). Returns interval and wasted fraction.
   function youngDaly(C, M) { const tau = Math.sqrt(2 * C * M); return { tau, waste: C / tau + tau / (2 * M) }; }
 
-  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, race, adamTrace, NS, nsStep, nsIter, spectrum,
+  // SGD on a quadratic bowl with curvatures 1 and kappa, learning rate c/kappa (stable for c < 2).
+  // Each step multiplies the distance from the minimum by `steep` along the steep eigenvector and by `flat` along the flat one.
+  function sgdFactors(kappa, c = 1.5) {
+    const flat = 1 - c / kappa, steep = 1 - c;
+    return { flat, steep, stepsTo1pct: flat <= 0 ? 1 : Math.ceil(Math.log(0.01) / Math.log(Math.abs(flat))) };
+  }
+  // Condition number of the Hessian of a hemispherical bowl of radius R at distance r from its axis (rho = r/R):
+  // radial curvature R^2/(R^2-r^2)^1.5 over tangential curvature 1/sqrt(R^2-r^2).
+  function hemiKappa(rho) { return 1 / (1 - rho * rho); }
+
+  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, race, sgdFactors, hemiKappa, adamTrace, NS, nsStep, nsIter, spectrum,
     depthSignal, toF32, toBF16, toF16, FORMATS, ulp, moeInit, moeLoad, biasStep, gpusForState, pipeline, youngDaly };
 })();
 </script>
@@ -1247,14 +1334,44 @@ const FN = (() => {
   }
 
   // ---------- chapter 2 ----------
+  // Four static panels: level curves of 0.5(x^2 + k y^2) for k = 1, 4, 100, and a level canyon (no curvature along x).
+  function drawShapes() {
+    const defs = { 1: { k: 1, R: 54, len: 34 }, 4: { k: 4, R: 86, len: 30 }, 100: { k: 100, R: 92, len: 14 }, inf: { k: Infinity, R: 50, len: 26 } };
+    const W = 200, Ht = 132, cx = W / 2, cy = Ht / 2, c45 = Math.SQRT1_2, levels = [1, 0.6, 0.3, 0.1];
+    for (const host of $$('[data-shape]')) {
+      const d = defs[host.dataset.shape]; if (!d) continue;
+      host.textContent = '';
+      const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': host.dataset.label || '' });
+      let P, u;
+      if (Number.isFinite(d.k)) {
+        const rk = Math.sqrt(d.k), n = Math.hypot(1, rk);
+        for (const q of levels) svg.append(S('ellipse', { class: 'g-axis', fill: 'none', cx, cy, rx: (d.R * Math.sqrt(q)).toFixed(2), ry: (d.R * Math.sqrt(q) / rk).toFixed(2) }));
+        svg.append(S('path', { d: `M${cx - 5} ${cy}H${cx + 5}M${cx} ${cy - 5}V${cy + 5}`, style: 'stroke:var(--ink);stroke-width:1.5;fill:none' }));
+        P = [cx - c45 * d.R, cy - c45 * d.R / rk];   // a point on the outer level curve
+        u = [1 / n, rk / n];                          // minus the gradient (x, k y) there, in screen coordinates
+      } else {
+        for (const q of levels) for (const sg of [-1, 1]) { const y = cy + sg * d.R * Math.sqrt(q); svg.append(S('line', { class: 'g-axis', x1: 6, x2: W - 6, y1: y.toFixed(2), y2: y.toFixed(2) })); }
+        svg.append(S('line', { x1: 6, x2: W - 6, y1: cy, y2: cy, style: 'stroke:var(--ink);stroke-width:2' }));
+        P = [cx - 40, cy - c45 * d.R]; u = [0, 1];
+      }
+      const E = [P[0] + u[0] * d.len, P[1] + u[1] * d.len], b = [E[0] - u[0] * 7, E[1] - u[1] * 7], nx = -u[1] * 3.5, ny = u[0] * 3.5;
+      svg.append(S('line', { class: 'ln s2', x1: P[0].toFixed(2), y1: P[1].toFixed(2), x2: b[0].toFixed(2), y2: b[1].toFixed(2) }));
+      svg.append(S('path', { d: `M${E[0].toFixed(2)} ${E[1].toFixed(2)}L${(b[0] + nx).toFixed(2)} ${(b[1] + ny).toFixed(2)}L${(b[0] - nx).toFixed(2)} ${(b[1] - ny).toFixed(2)}Z`, style: 'fill:var(--s2)' }));
+      svg.append(S('circle', { class: 'dot fm', cx: P[0].toFixed(2), cy: P[1].toFixed(2), r: 3.5 }));
+      host.append(svg);
+    }
+  }
+
   function drawRace() {
     const kappa = val('race-k'), deg = val('race-deg');
     out('race-k-o', String(kappa)); out('race-deg-o', deg + '°');
+    const sf = FN.sgdFactors(kappa, 1.5);
+    out('race-steep', '× ' + sf.steep.toFixed(1).replace('-', '−')); out('race-flat', '× ' + (sf.flat >= 0.999 ? sf.flat.toFixed(4) : sf.flat.toFixed(3))); out('race-n', commas(sf.stepsTo1pct));
     const r = FN.race({ kappa, deg, steps: 200 });
     const host = $('#fig-race'), W = widthOf(host, 480), Ht = Math.round(W * 0.62), k = W / 10.8, cx = W / 2, cy = Ht / 2;
     host.textContent = '';
     legend(host, [{ cls: 's1', name: 'Adam' }, { cls: 's2', name: 'SGD' }]);
-    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `Paths of Adam and SGD on a valley with curvature ratio ${kappa} rotated ${deg} degrees.` });
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `Paths of Adam and SGD on a valley with condition number ${kappa} rotated ${deg} degrees.` });
     const world = S('g', { transform: `translate(${cx} ${cy}) scale(${k} ${-k})` });
     const f0 = r.sgd.loss[0], lv = S('g', { transform: `rotate(${deg})` });
     for (const q of [1, 0.45, 0.16, 0.04, 0.008]) lv.append(S('ellipse', { cx: 0, cy: 0, rx: Math.sqrt(2 * f0 * q), ry: Math.sqrt(2 * f0 * q / kappa), fill: 'none', class: 'g-axis', 'vector-effect': 'non-scaling-stroke' }));
@@ -1533,6 +1650,7 @@ const FN = (() => {
   function safe(fn) { try { fn(); } catch (e) { console.error(e); } }
   function start() {
     safe(drawRun); redraws.push(drawRun); safe(initRun);
+    safe(drawShapes);
     safe(() => bind(['race-k', 'race-deg'], drawRace));
     safe(() => bind(['ad-snr', 'ad-b1', 'ad-b2'], drawAdam));
     safe(drawDecay); redraws.push(drawDecay);

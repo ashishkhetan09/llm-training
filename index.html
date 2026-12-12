@@ -78,6 +78,8 @@ button:hover{border-color:var(--accent)}button[aria-pressed="true"]{background:v
 .atscale{font-size:15.5px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:12px 0;margin:22px 0;max-width:78ch}
 .atscale b{font:600 11.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:8px}
 .src{font:400 10.5px/1 var(--mono);vertical-align:2px;text-decoration:none;border:1px solid var(--rule);border-radius:3px;padding:1px 4px;margin-left:2px;color:var(--muted);white-space:nowrap}
+.fmt.wrap th,.fmt.wrap td{white-space:normal}
+.math ul{margin:4px 0 10px;padding-left:20px}.math li{margin:3px 0}
 .read{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px}
 .read div{font:400 11.5px/1.4 var(--mono);color:var(--muted)}
 .read b{display:block;font:600 17px/1.3 var(--mono);color:var(--ink)}
@@ -148,7 +150,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <ul>
 <li><b>Tokens per update.</b> Batch × context = 15,360 × 4,096 ≈ 63 million tokens. Kimi K2 held a constant 67 million.<a class="src" href="#sources">K2</a></li>
 <li><b>Updates.</b> 14.8T tokens at that batch is 235,000 updates; the smaller batches at the start bring it to about 243,000. A corpus this size is typically read about once.</li>
-<li><b>Compute.</b> About \(6ND\) floating-point operations for \(N\) active parameters and \(D\) tokens. For a mixture of experts \(N\) is the 37B a token touches, not the 671B stored: \(6 \times 37\text{B} \times 14.8\text{T} \approx 3.3\times10^{24}\).</li>
+<li><b>Compute.</b> About \(6ND\) floating-point operations for \(N\) active parameters and \(D\) tokens: 2 per parameter per token for the forward pass and 4 for the gradient. For a mixture of experts \(N\) is the 37B a token touches, not the 671B stored: \(6 \times 37\text{B} \times 14.8\text{T} \approx 3.3\times10^{24}\).</li>
 <li><b>Throughput.</b> The run reports 2.664M GPU-hours for pre-training.<a class="src" href="#sources">V3</a> Dividing gives 343 TFLOP/s achieved per H800. That is 35% of the card's published peak of 989.5, a share called model FLOPs utilisation, or MFU.</li>
 </ul>
 </div>
@@ -178,8 +180,32 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </figure>
 <div class="math">
 <h4>Where 6ND comes from</h4>
-<p>A layer \(y = Wx\) with \(n\) weights costs \(n\) multiply-adds, so \(2n\) FLOPs per token going forward. Going back, the layer computes two products of the same size, \(\partial L/\partial x = W^\top \delta\) and \(\partial L/\partial W = \delta x^\top\), so \(4n\). Summed over layers, \(6N\) per token.</p>
-<p>The rule ignores attention's own arithmetic and the embedding lookups, which is a small error at a 4K context. It counts only the arithmetic the model needs, which is why the rate it gives sits well under the card's peak.</p>
+<p>A FLOP is one floating-point multiply or one add. Take a single layer, \({y=Wx}\), and follow one token through it. The layer has \(d_{\text{in}}\) inputs and \(d_{\text{out}}\) outputs, so:</p>
+<ul>
+<li>\(x\) is a list of \(d_{\text{in}}\) numbers, and \(y\) a list of \(d_{\text{out}}\) numbers.</li>
+<li>\(W\) is a table with \(d_{\text{out}}\) rows and \(d_{\text{in}}\) columns. That is \({n=d_{\text{out}}\times d_{\text{in}}}\) weights.</li>
+<li>The loss \(L\) is one number.</li>
+</ul>
+<p><b>Forward: 2 per weight.</b> Each output is a sum of weights times inputs:</p>
+<p>\[ y_i=\sum_j W_{ij}\,x_j \]</p>
+<p>Every weight takes part in one multiply and one add, so the layer costs about \(2n\).</p>
+<p><b>Gradient: 4 per weight.</b> Backpropagation hands the layer \({\delta=\partial L/\partial y}\). Because \(L\) is one number and \(y\) is a list, \(\delta\) is a list too, with one entry for each output: \({\delta_i=\partial L/\partial y_i}\) says how much the loss moves when output \(i\) moves. So \(\delta\) has \(d_{\text{out}}\) numbers, the same shape as \(y\). From it the layer has to compute two things, and each one touches every weight once.</p>
+<p>The gradient for its own weights, which is what the optimiser uses:</p>
+<p>\[ \frac{\partial L}{\partial W_{ij}}=\delta_i\,x_j \]</p>
+<p>There is one entry for every weight, so this gradient has the shape of \(W\): \(d_{\text{out}}\) rows and \(d_{\text{in}}\) columns. It costs one multiply per weight, plus one add to accumulate it over the tokens of the batch: \(2n\).</p>
+<p>The gradient for its input, which is the \(\delta\) handed to the layer below:</p>
+<p>\[ \frac{\partial L}{\partial x_j}=\sum_i W_{ij}\,\delta_i \]</p>
+<p>There is one entry for every input, so this gradient has the shape of \(x\): \(d_{\text{in}}\) numbers. It is the forward product run in reverse, one multiply and one add per weight: \(2n\).</p>
+<div class="scroll"><table class="fmt wrap">
+<tr><th>step</th><th>computes</th><th>result has the shape of</th><th>FLOPs per weight</th></tr>
+<tr><td>forward</td><td>\(Wx\)</td><td>\(y\): \(d_{\text{out}}\)</td><td>2</td></tr>
+<tr><td>weight gradient</td><td>\(\delta x^\top\)</td><td>\(W\): \({d_{\text{out}}\times d_{\text{in}}}\)</td><td>2</td></tr>
+<tr><td>input gradient</td><td>\(W^\top\delta\)</td><td>\(x\): \(d_{\text{in}}\)</td><td>2</td></tr>
+<tr><td>total</td><td></td><td></td><td>6</td></tr>
+</table></div>
+<p>A small case: 3 inputs and 2 outputs. \(W\) holds 6 weights, \(x\) has 3 numbers, and \(y\) and \(\delta\) have 2 each. The weight gradient has 6 entries and the input gradient 3. Each of the three products does 6 multiplies.</p>
+<p>So the gradient costs twice the forward pass, and training costs three times it. Summed over every layer a token passes through, that is \(6N\) per token and \(6ND\) for \(D\) tokens.</p>
+<p>The rule ignores attention's own arithmetic, the normalisation layers and the embedding lookups, which is a small error at a 4K context. It also leaves out the optimiser's update, which runs once per step and not once per token. It counts only the arithmetic the model needs, which is why the rate it gives sits well under the card's peak.</p>
 </div>
 <div class="math">
 <h4>Peak, and the share of it a run uses</h4>
@@ -192,6 +218,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </div></section>
 
 <style>
+#fig-step svg{max-width:560px;margin:0 auto}
 .shapes{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:20px 18px}
 .shape{min-width:0}
 .shape p{font-size:14.5px;line-height:1.45;color:var(--muted);margin:0}
@@ -254,12 +281,26 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <p>Two of these need a second look. A hemisphere is a round bowl too, and at its bottom \({\kappa=1}\). It is not a parabola, though, so its Hessian changes from place to place: at horizontal distance \(r\) from the bottom of a hemisphere of radius \(R\), \({\kappa=1/(1-r^2/R^2)}\). That is 1.33 halfway to the rim and unbounded at the rim, where the wall is vertical. \(\kappa\) always describes one place on the loss.</p>
 <p>The level canyon has \({\kappa=\infty}\), and it is harmless. Every point on its floor is equally low, so there is nothing to gain along it and gradient descent never moves that way. What costs steps is the smallest curvature that is not zero, so in practice the ratio is taken over the directions in which the loss does change. The slow case is the narrow valley: its floor is almost level but still curves up gently towards one lowest point.</p>
 </div>
+<figure class="fig">
+<h4>One parameter, one learning rate</h4>
+<div class="ctl">
+<label>Learning rate × curvature, ηh <output id="st-a-o">0.50</output><input type="range" id="st-a" min="0.1" max="2.4" step="0.05" value="0.5"></label>
+</div>
+<div class="chart dia" id="fig-step"></div>
+<div class="read" aria-live="polite">
+<div>Each step multiplies θ by<b id="st-f">–</b></div>
+<div>θ after each step<b id="st-seq">–</b></div>
+<div>What happens<b id="st-v">–</b></div>
+</div>
+<figcaption>The curve is the loss \({L=\tfrac12 h\theta^2}\). Its minimum is at \({\theta=0}\), so \(\theta\) is the distance from the minimum. The dots are the first steps of SGD from \({\theta=10}\). Below \({\eta h=1}\) the point walks down one side. At 1 it lands in one step. Between 1 and 2 it jumps to the other side and still closes in. At 2 it bounces between the same two points for ever, and above 2 every jump lands higher.</figcaption>
+</figure>
 <div class="math">
 <h4>Why κ sets SGD's speed</h4>
-<p>One parameter, \({L=\tfrac12 h\theta^2}\). A step of SGD multiplies the distance from the minimum by a fixed number:</p>
-<p>\[ \theta_{t+1}=\theta_t-\eta\,h\,\theta_t=(1-\eta h)\,\theta_t \]</p>
-<p>The distance shrinks only if \({|1-\eta h|\lt 1}\), which means \({\eta\lt 2/h}\). Above that, every step lands higher up the opposite wall than it started.</p>
-<p>Many parameters. On a bowl \({L=\tfrac12\theta^\top H\theta}\) the same thing happens along each eigenvector separately, with \({h=\lambda_i}\). Write \(e_i\) for the distance from the minimum along eigenvector \(i\):</p>
+<p><b>One parameter.</b> Take \({L=\tfrac12 h\theta^2}\), the curve in the figure above. The minimum is at \({\theta=0}\), so \(\theta\) itself measures how far the parameter is from the minimum. The slope at \(\theta\) is \(h\theta\). One step of SGD subtracts \(\eta\) times that slope:</p>
+<p>\[ \theta_{\text{new}}=\theta-\eta\,(h\theta)=(1-\eta h)\,\theta \]</p>
+<p>So a step does one thing: it multiplies \(\theta\) by the number \({1-\eta h}\). That number depends on the learning rate and the curvature, and not on where the parameter is, so every step multiplies by the same number. With \({\eta h=0.5}\) it is 0.5, and the distance goes 10, 5, 2.5, 1.25.</p>
+<p>The distance shrinks only if that number is between −1 and 1, which means \({\eta\lt 2/h}\). Above that, every step lands higher up the opposite wall than it started.</p>
+<p><b>Many parameters.</b> On a bowl \({L=\tfrac12\theta^\top H\theta}\) the same thing happens along each eigenvector separately, with \({h=\lambda_i}\). Write \(e_i\) for the distance from the minimum along eigenvector \(i\):</p>
 <p>\[ e_i(t)=(1-\eta\lambda_i)^t\,e_i(0) \]</p>
 <p>There is one \(\eta\) for all directions, so the steepest one sets it: \({\eta\lt 2/\lambda_{\max}}\). Take \({\eta=1/\lambda_{\max}}\). Each step, the flattest direction then keeps this fraction of its distance:</p>
 <p>\[ 1-\frac{\lambda_{\min}}{\lambda_{\max}}=1-\frac1\kappa \]</p>
@@ -809,7 +850,7 @@ Rules
 </ul>
 <div class="prose"><p>Tagged numbers were read from their source in December 2026. Every other number is computed on this page; the figures say which assumptions they use.</p></div>
 </div></section>
-<footer><div class="wrap">LLM pre-training basics · Part 1 of 2 · updated 11 December 2026</div></footer>
+<footer><div class="wrap">LLM pre-training basics · Part 1 of 2 · updated 12 December 2026</div></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
@@ -1079,11 +1120,18 @@ const FN = (() => {
     const flat = 1 - c / kappa, steep = 1 - c;
     return { flat, steep, stepsTo1pct: flat <= 0 ? 1 : Math.ceil(Math.log(0.01) / Math.log(Math.abs(flat))) };
   }
+  // One parameter on L = 0.5 h theta^2 with learning rate eta. With a = eta*h, every step multiplies theta by (1 - a).
+  function sgd1d(a, theta0 = 10, steps = 8) {
+    const factor = 1 - a, path = [theta0];
+    for (let t = 0; t < steps; t++) path.push(path[t] * factor);
+    const verdict = Math.abs(a - 1) < 1e-9 ? 'lands' : Math.abs(a - 2) < 1e-9 ? 'bounces' : a < 1 ? 'walks' : a < 2 ? 'swaps' : 'grows';
+    return { factor, path, verdict };
+  }
   // Condition number of the Hessian of a hemispherical bowl of radius R at distance r from its axis (rho = r/R):
   // radial curvature R^2/(R^2-r^2)^1.5 over tangential curvature 1/sqrt(R^2-r^2).
   function hemiKappa(rho) { return 1 / (1 - rho * rho); }
 
-  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, PEAK, achievedTflops, mfu, race, sgdFactors, hemiKappa, adamTrace, NS, nsStep, nsIter, spectrum,
+  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, PEAK, achievedTflops, mfu, race, sgdFactors, sgd1d, hemiKappa, adamTrace, NS, nsStep, nsIter, spectrum,
     depthSignal, toF32, toBF16, toF16, FORMATS, ulp, moeInit, moeLoad, biasStep, gpusForState, pipeline, youngDaly };
 })();
 </script>
@@ -1394,6 +1442,35 @@ const FN = (() => {
     }
   }
 
+  // One parameter on a parabola: the first SGD steps for a chosen learning rate x curvature.
+  const STEP_WORDS = { walks: 'walks down one side', lands: 'lands in one step', swaps: 'swaps sides, closes in', bounces: 'bounces for ever', grows: 'grows: diverges' };
+  function drawStep() {
+    const host = $('#fig-step'), a = val('st-a'), r = FN.sgd1d(a, 10, 12);
+    out('st-a-o', a.toFixed(2));
+    const W = Math.min(560, widthOf(host)), Ht = 236, ml = 14, mr = 14, mt = 14, mb = 34, X = 15, Lmax = 0.5 * X * X;
+    const sx = (v) => ml + (v + X) / (2 * X) * (W - ml - mr), sy = (v) => mt + (1 - v / Lmax) * (Ht - mt - mb);
+    host.textContent = '';
+    const fmt = (v) => (Math.abs(v) >= 1000 ? num(v, 2) : String(+v.toFixed(2))).replace('-', '−');
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `SGD on a parabola with learning rate times curvature ${a.toFixed(2)}: each step multiplies theta by ${fmt(r.factor)}; it ${STEP_WORDS[r.verdict]}.` });
+    svg.append(S('defs', null, S('clipPath', { id: 'clip-step' }, S('rect', { x: ml, y: mt - 8, width: W - ml - mr, height: Ht - mt - mb + 8 }))));
+    svg.append(S('line', { class: 'g-axis', x1: ml, x2: W - mr, y1: sy(0), y2: sy(0) }));
+    let d = ''; for (let i = 0; i <= 96; i++) { const th = -X + i * 2 * X / 96; d += (i ? 'L' : 'M') + sx(th).toFixed(1) + ' ' + sy(0.5 * th * th).toFixed(1); }
+    svg.append(S('path', { class: 'ln sm thin', d }));
+    const pts = r.path.map((th) => [sx(th), sy(0.5 * th * th), th]);
+    svg.append(S('path', { class: 'ln s2', 'clip-path': 'url(#clip-step)', d: pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('') }));
+    pts.forEach((q, i) => { if (Math.abs(q[2]) <= X) svg.append(S('circle', { class: 'dot ' + (i ? 'f2' : 'fm'), cx: q[0].toFixed(1), cy: q[1].toFixed(1), r: i ? 3.5 : 4.5 })); });
+    svg.append(S('path', { d: `M${sx(0) - 5} ${sy(0)}H${sx(0) + 5}M${sx(0)} ${sy(0) - 5}V${sy(0) + 5}`, style: 'stroke:var(--ink);stroke-width:1.5;fill:none' }));
+    svg.append(S('text', { x: sx(10) + 9, y: sy(50) + 4, class: 'lbl halo' }, 'start'));
+    for (const [v, t] of [[-10, 'θ = −10'], [0, 'minimum, θ = 0'], [10, 'θ = 10']]) {
+      svg.append(S('line', { class: 'g-axis', x1: sx(v), x2: sx(v), y1: sy(0), y2: sy(0) + 5 }));
+      svg.append(S('text', { x: sx(v), y: sy(0) + 19, 'text-anchor': 'middle' }, t));
+    }
+    host.append(svg);
+    out('st-f', '× ' + fmt(r.factor));
+    out('st-seq', r.path.slice(0, 5).map(fmt).join(' → '));
+    out('st-v', STEP_WORDS[r.verdict]);
+  }
+
   function drawRace() {
     const kappa = val('race-k'), deg = val('race-deg');
     out('race-k-o', String(kappa)); out('race-deg-o', deg + '°');
@@ -1683,6 +1760,7 @@ const FN = (() => {
   function start() {
     safe(drawRun); redraws.push(drawRun); safe(initRun);
     safe(drawShapes);
+    safe(() => bind(['st-a'], drawStep));
     safe(() => bind(['race-k', 'race-deg'], drawRace));
     safe(() => bind(['ad-snr', 'ad-b1', 'ad-b2'], drawAdam));
     safe(drawDecay); redraws.push(drawDecay);

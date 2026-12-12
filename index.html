@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pre-training Field Notes</title>
+<title>LLM pre-training basics</title>
 <meta name="description" content="Pre-training a large language model, taken apart with numbers, maths and small experiments.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@ a{color:var(--accent);text-underline-offset:3px}
 .rail .home{color:var(--ink);font-weight:600;padding-left:0}
 </style>
 <nav class="rail" aria-label="Chapters"><div class="wrap">
-<a class="home" href="#top">Field Notes</a>
+<a class="home" href="#top">Pre-training</a>
 <a href="#run">1 The run</a>
 <a href="#optimisers">2 Optimisers</a>
 <a href="#schedule">3 Learning rate</a>
@@ -109,7 +109,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 .assumes{font-size:15px;color:var(--muted);max-width:70ch;margin:22px 0 0}
 </style>
 <header class="hero" id="top"><div class="wrap">
-<p class="eyebrow">Field notes · Part 1 of 2 · Pre-training</p>
+<p class="eyebrow">LLM training · Part 1 of 2</p>
 <h1>The basics of LLM pre-training</h1>
 <p class="lede">These notes take one published run apart: what the optimiser does, why the learning rate has that shape, what keeps 61 layers stable, how a mixture of experts stays balanced, and how 671 billion parameters fit on 2,048 GPUs. Each chapter ends in an experiment small enough for a laptop.</p>
 <div class="hero-grid">
@@ -792,7 +792,7 @@ Rules
 </ul>
 <div class="prose"><p>Tagged numbers were read from their source in December 2026. Every other number is computed on this page; the figures say which assumptions they use.</p></div>
 </div></section>
-<footer><div class="wrap">Pre-training Field Notes · Part 1 of 2 · updated 11 December 2026</div></footer>
+<footer><div class="wrap">LLM pre-training basics · Part 1 of 2 · updated 11 December 2026</div></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>

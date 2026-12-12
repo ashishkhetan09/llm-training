@@ -78,8 +78,6 @@ button:hover{border-color:var(--accent)}button[aria-pressed="true"]{background:v
 .atscale{font-size:15.5px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:12px 0;margin:22px 0;max-width:78ch}
 .atscale b{font:600 11.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:8px}
 .src{font:400 10.5px/1 var(--mono);vertical-align:2px;text-decoration:none;border:1px solid var(--rule);border-radius:3px;padding:1px 4px;margin-left:2px;color:var(--muted);white-space:nowrap}
-.fmt.wrap th,.fmt.wrap td{white-space:normal}
-.math ul{margin:4px 0 10px;padding-left:20px}.math li{margin:3px 0}
 .read{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px}
 .read div{font:400 11.5px/1.4 var(--mono);color:var(--muted)}
 .read b{display:block;font:600 17px/1.3 var(--mono);color:var(--ink)}
@@ -180,32 +178,9 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </figure>
 <div class="math">
 <h4>Where 6ND comes from</h4>
-<p>A FLOP is one floating-point multiply or one add. Take a single layer, \({y=Wx}\), and follow one token through it. The layer has \(d_{\text{in}}\) inputs and \(d_{\text{out}}\) outputs, so:</p>
-<ul>
-<li>\(x\) is a list of \(d_{\text{in}}\) numbers, and \(y\) a list of \(d_{\text{out}}\) numbers.</li>
-<li>\(W\) is a table with \(d_{\text{out}}\) rows and \(d_{\text{in}}\) columns. That is \({n=d_{\text{out}}\times d_{\text{in}}}\) weights.</li>
-<li>The loss \(L\) is one number.</li>
-</ul>
-<p><b>Forward: 2 per weight.</b> Each output is a sum of weights times inputs:</p>
-<p>\[ y_i=\sum_j W_{ij}\,x_j \]</p>
-<p>Every weight takes part in one multiply and one add, so the layer costs about \(2n\).</p>
-<p><b>Gradient: 4 per weight.</b> Backpropagation hands the layer \({\delta=\partial L/\partial y}\). Because \(L\) is one number and \(y\) is a list, \(\delta\) is a list too, with one entry for each output: \({\delta_i=\partial L/\partial y_i}\) says how much the loss moves when output \(i\) moves. So \(\delta\) has \(d_{\text{out}}\) numbers, the same shape as \(y\). From it the layer has to compute two things, and each one touches every weight once.</p>
-<p>The gradient for its own weights, which is what the optimiser uses:</p>
-<p>\[ \frac{\partial L}{\partial W_{ij}}=\delta_i\,x_j \]</p>
-<p>There is one entry for every weight, so this gradient has the shape of \(W\): \(d_{\text{out}}\) rows and \(d_{\text{in}}\) columns. It costs one multiply per weight, plus one add to accumulate it over the tokens of the batch: \(2n\).</p>
-<p>The gradient for its input, which is the \(\delta\) handed to the layer below:</p>
-<p>\[ \frac{\partial L}{\partial x_j}=\sum_i W_{ij}\,\delta_i \]</p>
-<p>There is one entry for every input, so this gradient has the shape of \(x\): \(d_{\text{in}}\) numbers. It is the forward product run in reverse, one multiply and one add per weight: \(2n\).</p>
-<div class="scroll"><table class="fmt wrap">
-<tr><th>step</th><th>computes</th><th>result has the shape of</th><th>FLOPs per weight</th></tr>
-<tr><td>forward</td><td>\(Wx\)</td><td>\(y\): \(d_{\text{out}}\)</td><td>2</td></tr>
-<tr><td>weight gradient</td><td>\(\delta x^\top\)</td><td>\(W\): \({d_{\text{out}}\times d_{\text{in}}}\)</td><td>2</td></tr>
-<tr><td>input gradient</td><td>\(W^\top\delta\)</td><td>\(x\): \(d_{\text{in}}\)</td><td>2</td></tr>
-<tr><td>total</td><td></td><td></td><td>6</td></tr>
-</table></div>
-<p>A small case: 3 inputs and 2 outputs. \(W\) holds 6 weights, \(x\) has 3 numbers, and \(y\) and \(\delta\) have 2 each. The weight gradient has 6 entries and the input gradient 3. Each of the three products does 6 multiplies.</p>
-<p>So the gradient costs twice the forward pass, and training costs three times it. Summed over every layer a token passes through, that is \(6N\) per token and \(6ND\) for \(D\) tokens.</p>
-<p>The rule ignores attention's own arithmetic, the normalisation layers and the embedding lookups, which is a small error at a 4K context. It also leaves out the optimiser's update, which runs once per step and not once per token. It counts only the arithmetic the model needs, which is why the rate it gives sits well under the card's peak.</p>
+<p>Take one layer \({y=Wx}\), with \({x\in\mathbb R^{d_{\text{in}}}}\), \({y\in\mathbb R^{d_{\text{out}}}}\) and \({W\in\mathbb R^{d_{\text{out}}\times d_{\text{in}}}}\), so \({n=d_{\text{out}}\,d_{\text{in}}}\) weights. Going forward it costs \(n\) multiply-adds, so \(2n\) FLOPs per token.</p>
+<p>Going back, the layer receives \({\delta=\nabla_y L\in\mathbb R^{d_{\text{out}}}}\), the gradient of the scalar loss with respect to its output, with components \({\delta_i=\partial L/\partial y_i}\). From it the layer computes two products of the same size as the forward one: the weight gradient \({\nabla_W L=\delta x^\top\in\mathbb R^{d_{\text{out}}\times d_{\text{in}}}}\), and the input gradient \({\nabla_x L=W^\top\delta\in\mathbb R^{d_{\text{in}}}}\), which is the \(\delta\) of the layer below. That is \(4n\). Summed over layers, \(6N\) per token.</p>
+<p>The rule ignores attention's own arithmetic and the embedding lookups, which is a small error at a 4K context. It counts only the arithmetic the model needs, which is why the rate it gives sits well under the card's peak.</p>
 </div>
 <div class="math">
 <h4>Peak, and the share of it a run uses</h4>
@@ -228,111 +203,111 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <section class="chapter" id="optimisers"><div class="wrap">
 <header>
 <p class="eyebrow">Chapter 2 · Optimisers</p>
-<p class="keynum">β₂ = 0.95<small>DeepSeek-V3's setting: Adam remembers gradient size for about 20 steps</small></p>
+<p class="keynum">β₂ = 0.95<small>DeepSeek-V3's setting: Adam averages the squared gradient over about 20 steps</small></p>
 <h2>AdamW, then Muon</h2>
 </header>
 
-<h3>Slope, curvature and the number κ</h3>
+<h3>Gradient, curvature and the condition number κ</h3>
 <div class="prose">
-<p>SGD is one line. \(\theta\) holds the parameters. \(g\) is the gradient: for each parameter, the slope of the loss. \(\eta\) is the learning rate, a single number shared by every parameter.</p>
+<p>SGD is one line. \({\theta\in\mathbb R^N}\) is the parameter vector, \({g=\nabla_\theta L}\) is the gradient of the loss, and \(\eta\) is the learning rate, a positive scalar shared by all \(N\) parameters.</p>
 </div>
 <div class="math">
 <p>\[ \theta \leftarrow \theta - \eta\,g \]</p>
 </div>
 <div class="prose">
-<p>What limits \(\eta\) is not the slope. It is how quickly the slope changes as you move, which is the curvature.</p>
-<p><b>One parameter.</b> Take the parabola \({L(\theta)=\tfrac12 h\theta^2}\). Its slope is \(h\theta\), and its curvature, the second derivative, is \(h\). A large \(h\) is a narrow parabola with steep walls. A small \(h\) is a wide, shallow one.</p>
-<p><b>Many parameters.</b> The curvature now depends on the direction you move in. The Hessian \(H\) is the table of all second derivatives of the loss. It answers one question: if the parameters move by \(\Delta\theta\), how does the gradient change? To first order it changes by \({H\,\Delta\theta}\).</p>
-<p>\(H\) is symmetric, so it has perpendicular eigenvectors: the directions \(v\) with \({Hv=\lambda v}\). Along an eigenvector the loss curves like a plain parabola, and the eigenvalue \(\lambda\) is its curvature. The condition number \(\kappa\) is the largest of these curvatures divided by the smallest.</p>
+<p>What limits \(\eta\) is not the magnitude of the gradient. It is how fast the gradient changes with \(\theta\): the second derivative, or curvature.</p>
+<p><b>One parameter.</b> Take the quadratic \({L(\theta)=\tfrac12 h\theta^2}\) with \({h\gt0}\). Its derivative is \({L'(\theta)=h\theta}\) and its second derivative is \({L''(\theta)=h}\). A large \(h\) gives a narrow parabola, a small \(h\) a wide one.</p>
+<p><b>Many parameters.</b> The second derivative becomes a matrix. The Hessian \({H=\nabla^2_\theta L\in\mathbb R^{N\times N}}\) holds the second partial derivatives. It is the Jacobian of the gradient: a displacement \(\Delta\theta\) changes the gradient by \({H\,\Delta\theta}\) to first order.</p>
+<p>\(H\) is symmetric, so it has real eigenvalues \(\lambda_i\) and orthonormal eigenvectors \(v_i\), with \({Hv_i=\lambda_i v_i}\). The second directional derivative of \(L\) along a unit vector \(u\) is \({u^\top Hu}\), which equals \(\lambda_i\) for \({u=v_i}\). So the eigenvalues are the curvatures along the eigenvectors, and \(\lambda_{\max}\) and \(\lambda_{\min}\) are the largest and smallest curvature over all directions. The condition number \(\kappa\) is their ratio.</p>
 </div>
 <div class="math">
 <h4>Gradient, Hessian, condition number</h4>
 <p>\[ g_i=\frac{\partial L}{\partial\theta_i},\qquad H_{ij}=\frac{\partial^2 L}{\partial\theta_i\,\partial\theta_j} \]</p>
-<p>\[ \kappa=\frac{\lambda_{\max}(H)}{\lambda_{\min}(H)} \]</p>
-<p>In words: \(\kappa\) is the largest eigenvalue of the Hessian divided by its smallest. The gradient is a vector and has no eigenvalues, so \(\kappa\) cannot belong to it. It belongs to the Hessian, the matrix that says how the gradient changes. The definition assumes a bowl, where every eigenvalue is positive.</p>
+<p>\[ \kappa(H)=\frac{\lambda_{\max}(H)}{\lambda_{\min}(H)} \]</p>
+<p>\(\kappa\) is a property of the Hessian, not of the gradient: the gradient is a vector and has no eigenvalues. The definition requires \(H\) to be positive definite, \({\lambda_{\min}\gt0}\), as it is at a non-degenerate local minimum.</p>
 </div>
 <figure class="fig">
-<h4>Four shapes, four values of κ</h4>
+<h4>Level sets for four values of κ</h4>
 <div class="shapes">
 <div class="shape">
-<div class="chart dia" data-shape="1" data-label="Level curves of a round bowl are circles. The downhill arrow points straight at the minimum."></div>
-<p class="shape-k"><b>κ = 1</b> Round bowl</p>
-<p>\({L=\tfrac12(x^2+y^2)}\). Both eigenvalues of \(H\) are 1. Straight downhill is straight at the minimum.</p>
+<div class="chart dia" data-shape="1" data-label="Level sets of an isotropic quadratic are circles. The negative gradient points at the minimiser."></div>
+<p class="shape-k"><b>κ = 1</b> isotropic</p>
+<p>\({L=\tfrac12(x^2+y^2)}\), \({H=I}\). The negative gradient points at the minimiser.</p>
 </div>
 <div class="shape">
-<div class="chart dia" data-shape="4" data-label="Level curves of an oval bowl are ellipses twice as long as wide. The downhill arrow points to one side of the minimum."></div>
-<p class="shape-k"><b>κ = 4</b> Oval bowl</p>
-<p>\({L=\tfrac12(x^2+4y^2)}\). Eigenvalues 1 and 4. Downhill no longer points at the minimum.</p>
+<div class="chart dia" data-shape="4" data-label="Level sets with condition number 4 are ellipses with axis ratio 2. The negative gradient does not point at the minimiser."></div>
+<p class="shape-k"><b>κ = 4</b> anisotropic</p>
+<p>\({L=\tfrac12(x^2+4y^2)}\), \({H=\operatorname{diag}(1,4)}\). The negative gradient no longer points at the minimiser.</p>
 </div>
 <div class="shape">
-<div class="chart dia" data-shape="100" data-label="Level curves of a narrow valley are ellipses ten times as long as wide. The downhill arrow points across the valley at the far wall."></div>
-<p class="shape-k"><b>κ = 100</b> Narrow valley</p>
-<p>\({L=\tfrac12(x^2+100y^2)}\). Eigenvalues 1 and 100. Downhill points at the far wall, not along the valley.</p>
+<div class="chart dia" data-shape="100" data-label="Level sets with condition number 100 are ellipses with axis ratio 10. The negative gradient points mostly along the short axis."></div>
+<p class="shape-k"><b>κ = 100</b> ill-conditioned</p>
+<p>\({L=\tfrac12(x^2+100y^2)}\), \({H=\operatorname{diag}(1,100)}\). The negative gradient points mostly along \(y\); the minimiser lies mostly along \(x\).</p>
 </div>
 <div class="shape">
-<div class="chart dia" data-shape="inf" data-label="Level curves of a level canyon are parallel straight lines. The downhill arrow points straight at the floor."></div>
-<p class="shape-k"><b>κ = ∞</b> Level canyon</p>
-<p>\({L=\tfrac12y^2}\). Eigenvalues 0 and 1. The loss does not change along the floor, drawn as the heavy line.</p>
+<div class="chart dia" data-shape="inf" data-label="Level sets of a quadratic with a singular Hessian are parallel lines. The negative gradient is orthogonal to the line of minimisers."></div>
+<p class="shape-k"><b>κ = ∞</b> singular Hessian</p>
+<p>\({L=\tfrac12y^2}\), \({H=\operatorname{diag}(0,1)}\). \(L\) is constant in \(x\). The minimisers form the line \({y=0}\), drawn heavy.</p>
 </div>
 </div>
-<figcaption>Each panel looks down on the loss and draws lines of equal loss. For \({\tfrac12(x^2+\kappa y^2)}\) they are ellipses \(\sqrt\kappa\) times as long as wide. The cross marks the minimum. The arrow is the downhill direction from the dot, which is the direction SGD steps in. It shows direction only, not the size of a step.</figcaption>
+<figcaption>Each panel shows level sets of \(L\). For \({L=\tfrac12(x^2+\kappa y^2)}\) they are ellipses with axis ratio \(\sqrt\kappa\). The cross marks the minimiser. The arrow is the direction of the negative gradient at the marked point, which is the direction of an SGD step. Its length is not to scale.</figcaption>
 </figure>
 <div class="prose">
-<p>Two of these need a second look. A hemisphere is a round bowl too, and at its bottom \({\kappa=1}\). It is not a parabola, though, so its Hessian changes from place to place: at horizontal distance \(r\) from the bottom of a hemisphere of radius \(R\), \({\kappa=1/(1-r^2/R^2)}\). That is 1.33 halfway to the rim and unbounded at the rim, where the wall is vertical. \(\kappa\) always describes one place on the loss.</p>
-<p>The level canyon has \({\kappa=\infty}\), and it is harmless. Every point on its floor is equally low, so there is nothing to gain along it and gradient descent never moves that way. What costs steps is the smallest curvature that is not zero, so in practice the ratio is taken over the directions in which the loss does change. The slow case is the narrow valley: its floor is almost level but still curves up gently towards one lowest point.</p>
+<p>Two remarks. First, \(\kappa\) is a local quantity. On a hemispherical bowl of radius \(R\), \({L=-\sqrt{R^2-x^2-y^2}}\), the Hessian depends on the point: at distance \(r\) from the axis, \({\kappa=1/(1-r^2/R^2)}\). That is 1 at the bottom, \(4/3\) at \({r=R/2}\), and unbounded as \({r\to R}\).</p>
+<p>Second, a singular Hessian gives \({\kappa=\infty}\), as in the fourth panel, and this is harmless. The gradient of a quadratic lies in the range of \(H\), so gradient descent never moves in the null space of \(H\), along which \(L\) is constant. The rate of convergence is set by the smallest non-zero eigenvalue, and in practice the ratio is taken over the non-zero eigenvalues. The slow case is the third panel, where \(\lambda_{\min}\) is small but positive.</p>
 </div>
 <figure class="fig">
-<h4>One parameter, one learning rate</h4>
+<h4>SGD on one parameter</h4>
 <div class="ctl">
 <label>Learning rate × curvature, ηh <output id="st-a-o">0.50</output><input type="range" id="st-a" min="0.1" max="2.4" step="0.05" value="0.5"></label>
 </div>
 <div class="chart dia" id="fig-step"></div>
 <div class="read" aria-live="polite">
-<div>Each step multiplies θ by<b id="st-f">–</b></div>
-<div>θ after each step<b id="st-seq">–</b></div>
-<div>What happens<b id="st-v">–</b></div>
+<div>Ratio per step, 1 − ηh<b id="st-f">–</b></div>
+<div>Iterates θ₀, θ₁, θ₂, …<b id="st-seq">–</b></div>
+<div>Behaviour<b id="st-v">–</b></div>
 </div>
-<figcaption>The curve is the loss \({L=\tfrac12 h\theta^2}\). Its minimum is at \({\theta=0}\), so \(\theta\) is the distance from the minimum. The dots are the first steps of SGD from \({\theta=10}\). Below \({\eta h=1}\) the point walks down one side. At 1 it lands in one step. Between 1 and 2 it jumps to the other side and still closes in. At 2 it bounces between the same two points for ever, and above 2 every jump lands higher.</figcaption>
+<figcaption>The curve is \({L=\tfrac12 h\theta^2}\), with minimiser \({\theta^\star=0}\), so \(|\theta|\) is the distance to the minimiser. The points are the SGD iterates from \({\theta_0=10}\). For \({0\lt\eta h\lt1}\) they converge monotonically. At \({\eta h=1}\) the first step reaches the minimiser. For \({1\lt\eta h\lt2}\) they alternate in sign and still converge. At \({\eta h=2}\) they oscillate between \(\pm\theta_0\), and for \({\eta h\gt2}\) they diverge.</figcaption>
 </figure>
 <div class="math">
-<h4>Why κ sets SGD's speed</h4>
-<p><b>One parameter.</b> Take \({L=\tfrac12 h\theta^2}\), the curve in the figure above. The minimum is at \({\theta=0}\), so \(\theta\) itself measures how far the parameter is from the minimum. The slope at \(\theta\) is \(h\theta\). One step of SGD subtracts \(\eta\) times that slope:</p>
-<p>\[ \theta_{\text{new}}=\theta-\eta\,(h\theta)=(1-\eta h)\,\theta \]</p>
-<p>So a step does one thing: it multiplies \(\theta\) by the number \({1-\eta h}\). That number depends on the learning rate and the curvature, and not on where the parameter is, so every step multiplies by the same number. With \({\eta h=0.5}\) it is 0.5, and the distance goes 10, 5, 2.5, 1.25.</p>
-<p>The distance shrinks only if that number is between −1 and 1, which means \({\eta\lt 2/h}\). Above that, every step lands higher up the opposite wall than it started.</p>
-<p><b>Many parameters.</b> On a bowl \({L=\tfrac12\theta^\top H\theta}\) the same thing happens along each eigenvector separately, with \({h=\lambda_i}\). Write \(e_i\) for the distance from the minimum along eigenvector \(i\):</p>
-<p>\[ e_i(t)=(1-\eta\lambda_i)^t\,e_i(0) \]</p>
-<p>There is one \(\eta\) for all directions, so the steepest one sets it: \({\eta\lt 2/\lambda_{\max}}\). Take \({\eta=1/\lambda_{\max}}\). Each step, the flattest direction then keeps this fraction of its distance:</p>
+<h4>Why κ sets SGD's rate of convergence</h4>
+<p><b>One parameter.</b> Take \({L=\tfrac12 h\theta^2}\), the curve in the figure above. The minimiser is \({\theta^\star=0}\), so \(|\theta_t|\) is the distance to it. The derivative is \({L'(\theta)=h\theta}\), so the SGD iteration is</p>
+<p>\[ \theta_{t+1}=\theta_t-\eta\,h\theta_t=(1-\eta h)\,\theta_t \]</p>
+<p>This is a linear recurrence. The iterates form a geometric sequence, \({\theta_t=\rho^{\,t}\theta_0}\), with ratio \({\rho=1-\eta h}\). The ratio depends on \(\eta\) and \(h\) and not on \(\theta_t\). With \({\eta h=0.5}\) the iterates are 10, 5, 2.5, 1.25.</p>
+<p>The sequence converges to 0 if and only if \({|\rho|\lt1}\), that is \({0\lt\eta\lt2/h}\). For \({\eta\gt2/h}\) it diverges.</p>
+<p><b>Many parameters.</b> Take the quadratic \({L=\tfrac12\theta^\top H\theta}\) with \(H\) positive definite. The iteration is \({\theta_{t+1}=(I-\eta H)\,\theta_t}\). Expand \(\theta_t\) in the orthonormal eigenbasis of \(H\), \({\theta_t=\sum_i c_i(t)\,v_i}\). The coefficients decouple:</p>
+<p>\[ c_i(t)=(1-\eta\lambda_i)^t\,c_i(0) \]</p>
+<p>All coefficients must converge with the same \(\eta\), which requires \({\eta\lt 2/\lambda_{\max}}\). Take \({\eta=1/\lambda_{\max}}\). The slowest coefficient is the one for \(\lambda_{\min}\), and its ratio per step is</p>
 <p>\[ 1-\frac{\lambda_{\min}}{\lambda_{\max}}=1-\frac1\kappa \]</p>
-<p>At \({\kappa=100}\) that is 0.99 per step: 100 steps to come down to 37% of the starting distance, and about 460 to reach 1%. The number of steps SGD needs grows in proportion to \(\kappa\).</p>
+<p>At \({\kappa=100}\) that is 0.99: 100 steps reduce that coefficient to 37% of its initial value, and about 460 reduce it to 1%. The number of iterations scales linearly with \(\kappa\).</p>
 </div>
 
-<h3>What per-parameter scaling buys</h3>
+<h3>What per-coordinate scaling buys</h3>
 <div class="prose">
-<p>Adam's answer is a separate step size for each parameter. It divides each parameter's step by a running estimate of the size of that parameter's gradient. The next section has the details.</p>
-<p>Take the narrow valley, \({L=\tfrac12(x^2+\kappa y^2)}\). Its gradient is \((x,\ \kappa y)\), so the steep coordinate sees gradients \(\kappa\) times larger. Divide each coordinate by the size of its own gradient and that factor cancels: each coordinate moves by about \(\eta\) towards the minimum on every step, whatever its curvature. \(\kappa\) has dropped out.</p>
-<p>The cancellation needs the steep direction and the flat direction to each be a single coordinate, which is the same as \(H\) being diagonal. Rotate the valley and every coordinate mixes steep and flat, and no rescaling of coordinates can separate them. The second slider below does that.</p>
+<p>Adam uses a separate step size for each coordinate. It divides coordinate \(i\) of the step by a running estimate of the root mean square of \(g_i\). The next section gives the update.</p>
+<p>Take \({L=\tfrac12(x^2+\kappa y^2)}\), with gradient \({g=(x,\ \kappa y)}\). The \(y\) component of the gradient is larger by the factor \(\kappa\). Dividing each component by its own magnitude cancels that factor: the step is approximately \({-\eta\,\operatorname{sign}(g)}\), of magnitude \(\eta\) in every coordinate, whatever the curvature. \(\kappa\) has dropped out.</p>
+<p>The cancellation requires the eigenvectors of \(H\) to be the coordinate axes, that is, \(H\) diagonal. Rotate the axes and \({H=Q\operatorname{diag}(1,\kappa)\,Q^\top}\) is no longer diagonal, and no diagonal rescaling undoes the rotation. The second slider below applies it.</p>
 </div>
 <figure class="fig">
-<h4>SGD and Adam on one valley</h4>
+<h4>SGD and Adam on one quadratic</h4>
 <div class="ctl">
 <label>Condition number κ <output id="race-k-o">100</output><input type="range" id="race-k" min="2" max="300" step="1" value="100"></label>
-<label>Valley rotated by <output id="race-deg-o">0°</output><input type="range" id="race-deg" min="0" max="45" step="1" value="0"></label>
+<label>Rotation of the eigenvectors of H <output id="race-deg-o">0°</output><input type="range" id="race-deg" min="0" max="45" step="1" value="0"></label>
 </div>
 <div class="two">
 <div class="chart dia" id="fig-race"></div>
 <div class="chart" id="fig-race-loss"></div>
 </div>
 <div class="read" aria-live="polite">
-<div>SGD, steep direction, each step<b id="race-steep">–</b></div>
-<div>SGD, flat direction, each step<b id="race-flat">–</b></div>
-<div>SGD steps to reach 1% along the floor<b id="race-n">–</b></div>
+<div>SGD ratio per step, eigenvalue κ<b id="race-steep">–</b></div>
+<div>SGD ratio per step, eigenvalue 1<b id="race-flat">–</b></div>
+<div>SGD steps to bring the eigenvalue-1 coefficient to 1%<b id="race-n">–</b></div>
 </div>
-<figcaption>The loss is \({L(p)=\tfrac12 p^\top Hp}\), where \(H\) has eigenvalues 1 and κ, run for 200 steps. SGD uses \({\eta=1.5/\kappa}\), just under its limit of \(2/\kappa\). Its zig-zag is the steep direction, whose distance is multiplied by \({1-1.5=-0.5}\) on each step: it swaps sides and halves. Adam uses 0.15, decaying linearly to zero. At 0° Adam's path is identical for every κ. Rotate the valley and Adam slows, because it rescales coordinates and the valley no longer follows them.</figcaption>
+<figcaption>The loss is \({L(p)=\tfrac12 p^\top Hp}\) with \({H=Q\operatorname{diag}(1,\kappa)\,Q^\top}\), run for 200 steps. SGD uses \({\eta=1.5/\kappa}\), below its stability limit \(2/\kappa\). Its oscillation is the coefficient along the eigenvector with eigenvalue \(\kappa\), whose ratio per step is \({1-1.5=-0.5}\): it alternates in sign and halves. Adam uses \({\eta=0.15}\), decayed linearly to zero. With no rotation Adam's path is the same for every \(\kappa\). With rotation Adam slows, because its rescaling is diagonal and \(H\) is not.</figcaption>
 </figure>
 <div class="prose">
-<p>Is this why transformers are trained with Adam and not SGD? The valley is the textbook mechanism, and one study of real networks points the same way. In transformers the Hessian's spectrum differs sharply from one block of parameters to the next. SGD keeps up with Adam on problems without that property and falls behind on problems that have it. The authors' analysis puts this down to SGD's single learning rate, which is what Adam replaces <a class="src" href="#sources">Hess</a>.</p>
-<p>The toy also shows Adam's limit. Its rescaling is tied to the coordinate axes, and nothing makes the individual entries of a weight matrix its natural directions. Muon starts from that.</p>
+<p>Is this why transformers are trained with Adam and not SGD? Ill-conditioning of this kind is the textbook explanation, and one study of real networks points the same way. In transformers the Hessian's spectrum differs sharply from one block of parameters to the next. SGD keeps up with Adam on problems without that property and falls behind on problems that have it. The authors' analysis attributes this to SGD's single learning rate, which is what Adam replaces <a class="src" href="#sources">Hess</a>.</p>
+<p>The example also shows Adam's limit. Its rescaling is diagonal in the coordinate basis, and nothing makes the entries of a weight matrix a preferred basis. Muon starts from that.</p>
 </div>
 
 <h3>Adam on one coordinate</h3>
@@ -343,9 +318,9 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </div>
 <div class="prose">
 <ul>
-<li><b>Memory.</b> \(m\) averages over about \(1/(1-\beta_1) = 10\) steps. \(v\) averages over \(1/(1-\beta_2)\): 20 steps at 0.95, 1,000 at PyTorch's default of 0.999.</li>
-<li><b>Bias correction.</b> Both averages start at zero, so \(\mathbb E[m_t] = (1-\beta_1^{\,t})\,\mu\). Dividing by \(1-\beta_1^{\,t}\) removes the bias. At \(t=1\) it leaves \(\hat m/\sqrt{\hat v} = g/|g|\): the first step moves every parameter by exactly \(\eta\), whatever its gradient.</li>
-<li><b>Step size.</b> For a gradient with mean \(\mu\) and noise \(\sigma\), the step is about \(\eta\,\mu/\sqrt{\mu^2+\sigma^2}\). It never exceeds \(\eta\). A consistent gradient gets the full step; pure noise gets almost none.</li>
+<li><b>Averaging window.</b> \(m\) is an exponential moving average of the gradient, with effective window \(1/(1-\beta_1) = 10\) steps. \(v\) is one of the squared gradient, with window \(1/(1-\beta_2)\): 20 steps at 0.95, 1,000 at PyTorch's default of 0.999.</li>
+<li><b>Bias correction.</b> Both averages start at zero, so for a gradient with mean \(\mu\), \(\mathbb E[m_t] = (1-\beta_1^{\,t})\,\mu\). Dividing by \(1-\beta_1^{\,t}\) removes the bias. At \(t=1\) it leaves \(\hat m/\sqrt{\hat v} = g/|g| = \operatorname{sign}(g)\): the first step has magnitude exactly \(\eta\) in every coordinate, whatever the gradient.</li>
+<li><b>Step size.</b> For a gradient with mean \(\mu\) and standard deviation \(\sigma\), the step is approximately \(\eta\,\mu/\sqrt{\mu^2+\sigma^2}\). Its magnitude never exceeds \(\eta\). It approaches \(\eta\) when \(|\mu|\gg\sigma\) and 0 when \(|\mu|\ll\sigma\).</li>
 </ul>
 </div>
 <figure class="fig">
@@ -360,34 +335,34 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <div>Mean step ÷ η, measured<b id="ad-meas">–</b></div>
 <div>μ / √(μ² + σ²)<b id="ad-pred">–</b></div>
 </div>
-<figcaption>Gradients are drawn as μ plus unit Gaussian noise. The step taken is the blue line divided by the orange one.</figcaption>
+<figcaption>Gradients are sampled as \(g_t=\mu+\varepsilon_t\) with \(\varepsilon_t\sim\mathcal N(0,1)\). The step is \(\eta\) times the ratio of the blue curve to the orange one.</figcaption>
 </figure>
 
 <h3>The W: weight decay outside the normaliser</h3>
 <div class="prose">
-<p>Weight decay shrinks every weight a little each step. Written into the loss as \(\tfrac{\lambda}{2}\|\theta\|^2\), it adds \(\lambda\theta\) to the gradient, and Adam then divides it by \(\sqrt{\hat v}\) like everything else. A weight with large gradients is barely decayed; one with tiny gradients is decayed hard. AdamW moves the shrink outside:</p>
+<p>Weight decay multiplies every weight by a factor slightly below 1 at each step. Written into the loss as the L2 penalty \(\tfrac{\lambda}{2}\|\theta\|_2^2\), it adds \(\lambda\theta\) to the gradient, and Adam then divides that term by \(\sqrt{\hat v}\) like the rest. A weight with large gradients is barely decayed, and one with small gradients is decayed strongly. AdamW applies the decay outside the normalisation, which is called decoupled weight decay:</p>
 </div>
 <div class="math">
 <h4>AdamW</h4>
 <p>\[ \theta_t = \theta_{t-1} - \eta\left(\frac{\hat m_t}{\sqrt{\hat v_t}+\epsilon} + \lambda\,\theta_{t-1}\right) \]</p>
-<p>Every weight shrinks by the same fraction \(\eta\lambda\) per step. The timescale is \(1/(\eta\lambda)\) steps: at DeepSeek-V3's peak, \(1/(2.2\times10^{-4}\times0.1) \approx 45{,}000\) steps, about a fifth of the run.</p>
+<p>Every weight is multiplied by \(1-\eta\lambda\) per step. The time constant is \(1/(\eta\lambda)\) steps: at DeepSeek-V3's peak, \(1/(2.2\times10^{-4}\times0.1) \approx 45{,}000\) steps, about a fifth of the run.</p>
 </div>
 <figure class="fig">
-<h4>How hard a weight is decayed, by the size of its gradients</h4>
+<h4>Decay applied to a weight, against the RMS of its gradient</h4>
 <div class="chart" id="fig-decay"></div>
-<figcaption>Shrink per step in units of \(\eta\lambda\). With L2 inside Adam the shrink is \(\eta\lambda\theta/\sqrt{\hat v}\), so it scales as one over the weight's gradient RMS (taking \(\lambda\theta\) small beside the gradient). AdamW is flat.</figcaption>
+<figcaption>Decay per step in units of \(\eta\lambda\). With L2 inside Adam the decay is \(\eta\lambda\theta/\sqrt{\hat v}\), so it is inversely proportional to the RMS of the weight's gradient (taking \(\lambda\theta\) small beside the gradient). For AdamW it is constant.</figcaption>
 </figure>
 
 <h3>Muon: normalise the matrix, not its entries</h3>
 <div class="prose">
-<p>Adam treats a weight matrix as a bag of numbers. Muon treats it as a matrix. For each hidden weight matrix it takes the momentum \(B\) and replaces it with the nearest matrix whose singular values are all 1:</p>
+<p>Adam acts on a weight matrix entry by entry, as if it were a vector. Muon acts on it as a linear map. For each hidden weight matrix it takes the momentum \(B\) and replaces it by its orthogonal polar factor \(UV^\top\), the nearest matrix in Frobenius norm whose singular values are all 1:</p>
 </div>
 <div class="math">
 <h4>The idea</h4>
 <p>\[ B = U\Sigma V^\top \;\longrightarrow\; O = UV^\top, \qquad W \leftarrow W - \eta\,(s\,O + \lambda W) \]</p>
-<p>Steepest descent depends on how the step is measured. Minimise \(\langle G,\Delta\rangle\) subject to \(\|\Delta\|\le 1\):</p>
-<p>Frobenius norm gives \(\Delta = -G/\|G\|_F\), which is SGD. Largest entry gives \(\Delta = -\operatorname{sign}(G)\), which is Adam with its averages switched off. Spectral norm gives \(\Delta = -UV^\top\), which is Muon; the decrease it buys is the nuclear norm \(\|G\|_* = \sum_i \sigma_i\), the dual of the spectral norm.</p>
-<p>The spectral norm is the natural size for a linear layer: \(\|\Delta W\,x\|_2 \le \|\Delta W\|_{\mathrm{op}}\,\|x\|_2\), so bounding it bounds how far any activation can move in one step.</p>
+<p>Steepest descent depends on the norm that measures the step. Minimise \(\langle G,\Delta\rangle\) subject to \(\|\Delta\|\le 1\):</p>
+<p>Frobenius norm gives \(\Delta = -G/\|G\|_F\), which is SGD. The entrywise maximum norm gives \(\Delta = -\operatorname{sign}(G)\), which is Adam without its moving averages. Spectral norm gives \(\Delta = -UV^\top\), which is Muon; the decrease it achieves is the nuclear norm \(\|G\|_* = \sum_i \sigma_i\), the dual of the spectral norm.</p>
+<p>The spectral norm is the operator norm of a linear layer: \(\|\Delta W\,x\|_2 \le \|\Delta W\|_{\mathrm{op}}\,\|x\|_2\), so bounding it bounds the change of every activation in one step.</p>
 </div>
 <figure class="fig">
 <h4>What orthogonalising does to an update</h4>
@@ -400,27 +375,27 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <div class="chart dia" id="fig-ellipse"></div>
 <div class="chart" id="fig-spec"></div>
 </div>
-<figcaption>Left: a 2×2 momentum matrix maps the unit circle to an ellipse whose long axis is where the gradient mostly points. Each iteration fattens the short axis until every direction gets a similar step; drag the first slider back to 0 to watch it. The values land in a band around 1, not on it. Right: sixteen singular values of a synthetic matrix, \(\sigma_i \propto i^{-p}\), before and after. Synthetic spectra, real iteration.</figcaption>
+<figcaption>Left: a 2×2 momentum matrix maps the unit circle to an ellipse whose semi-axes are its singular values. Each iteration raises the smaller singular value towards 1, so the ellipse approaches a circle; set the first slider to 0 to see the starting ellipse. The singular values end in an interval around 1, not exactly at 1. Right: sixteen singular values of a synthetic matrix, \(\sigma_i \propto i^{-p}\), before and after. Synthetic spectra, real iteration.</figcaption>
 </figure>
 <div class="prose">
-<p>No SVD is computed. Scale \(B\) to Frobenius norm 1, so that every singular value is at most 1, then apply an odd matrix polynomial five times. The singular vectors never change. Each singular value simply follows a scalar map.</p>
+<p>No SVD is computed. Normalise \(B\) to unit Frobenius norm, so that every singular value is at most 1, then apply an odd matrix polynomial five times. The singular vectors never change. Each singular value follows a scalar map.</p>
 </div>
 <div class="math">
 <h4>Newton–Schulz, and the full step</h4>
 <p>\[ X_0 = \frac{\tilde B}{\|\tilde B\|_F}, \qquad X_{k+1} = aX_k + b\,(X_kX_k^\top)X_k + c\,(X_kX_k^\top)^2X_k \]</p>
 <p>\[ \text{so each singular value follows}\quad \sigma \mapsto a\sigma + b\sigma^3 + c\sigma^5 \]</p>
-<p>with \((a,b,c) = (3.4445,\,-4.7750,\,2.0315)\).<a class="src" href="#sources">Muon</a><a class="src" href="#sources">PT</a> The slope at zero is \(a\), so five iterations multiply a small \(\sigma\) by \(a^5 \approx 485\). The coefficients were tuned for that speed, not for exactness: values do not settle at 1 but in a band, 0.68 to 1.13 by the calculation below.</p>
+<p>with \((a,b,c) = (3.4445,\,-4.7750,\,2.0315)\).<a class="src" href="#sources">Muon</a><a class="src" href="#sources">PT</a> The derivative of the map at 0 is \(a\), so five iterations multiply a small \(\sigma\) by \(a^5 \approx 485\). The coefficients were tuned for that rate, not for convergence to 1: the singular values end in the interval \([0.68,\,1.13]\), by the calculation below.</p>
 <p>\[ B_t = \mu B_{t-1} + G_t, \qquad \tilde B_t = G_t + \mu B_t, \qquad O_t = \mathrm{NS}_5(\tilde B_t) \]</p>
 <p>\[ W_t = (1-\eta\lambda)\,W_{t-1} - \eta\,s\,O_t \]</p>
-<p>with \(\mu = 0.95\). For an \(A\times B\) matrix the original scale is \(s=\sqrt{\max(1,A/B)}\). Moonshot uses \(s = 0.2\sqrt{\max(A,B)}\): a full-rank \(UV^\top\) has entry RMS \(1/\sqrt{\max(A,B)}\) and AdamW's updates sit near 0.2 to 0.4, so AdamW's learning rate and weight decay carry over.<a class="src" href="#sources">Moon</a><a class="src" href="#sources">PT</a></p>
+<p>with \(\mu = 0.95\). For an \(A\times B\) matrix the original scale is \(s=\sqrt{\max(1,A/B)}\). Moonshot uses \(s = 0.2\sqrt{\max(A,B)}\): a full-rank \(UV^\top\) has root-mean-square entry \(1/\sqrt{\max(A,B)}\) and AdamW's updates sit near 0.2 to 0.4, so AdamW's learning rate and weight decay carry over.<a class="src" href="#sources">Moon</a><a class="src" href="#sources">PT</a></p>
 </div>
 <figure class="fig">
 <h4>Where a singular value lands after k iterations</h4>
 <div class="chart" id="fig-nspoly"></div>
-<figcaption>Input on a log scale, relative to the Frobenius norm. After five iterations anything above about 0.002 is inside the shaded band, 0.68 to 1.13; smaller values are still being lifted. Computed on this page from the published coefficients.</figcaption>
+<figcaption>Input on a log scale, relative to the Frobenius norm. After five iterations every singular value above about 0.002 is inside the shaded interval, 0.68 to 1.13; smaller ones are still increasing. Computed on this page from the published coefficients.</figcaption>
 </figure>
 <div class="prose">
-<p>Only hidden two-dimensional weights use Muon. Embeddings, the output head, gains and biases stay on AdamW.<a class="src" href="#sources">Muon</a><a class="src" href="#sources">PT</a> It keeps one momentum buffer where Adam keeps two.<a class="src" href="#sources">Moon</a></p>
+<p>Only the hidden weight matrices use Muon. Embeddings, the output head, gains and biases stay on AdamW.<a class="src" href="#sources">Muon</a><a class="src" href="#sources">PT</a> It keeps one momentum buffer where Adam keeps two.<a class="src" href="#sources">Moon</a></p>
 </div>
 <p class="atscale"><b>At scale</b> Moonshot's scaling study has Muon matching AdamW's loss with about 52% of the training FLOPs, on models of 0.4B to 1.5B parameters.<a class="src" href="#sources">Moon</a> Kimi K2, 1.04T parameters, was pre-trained on 15.5T tokens with Muon plus QK-Clip, which rescales a head's query and key weights when its largest attention logit passes 100; an earlier 53B Muon run had logits above 1,000.<a class="src" href="#sources">K2</a> NVIDIA measured K2 at 1,029 TFLOP/s per GPU of model work under Muon against 1,051 under AdamW, with Newton–Schulz adding 51.<a class="src" href="#sources">NV</a> The catch is in chapter 6: the iteration needs the whole matrix in one place.</p>
 </div></section>
@@ -449,10 +424,10 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </div>
 <h3>Why start at zero</h3>
 <div class="prose">
-<p>Chapter 2 showed that Adam's first step moves every weight by exactly \(\eta\). Put numbers on that for one hidden matrix of DeepSeek-V3: width \(n = 7{,}168\), initial standard deviation \(\sigma = 0.006\), peak \(\eta = 2.2\times10^{-4}\).</p>
+<p>Chapter 2 showed that Adam's first step changes every weight by exactly \(\eta\) in magnitude. Put numbers on that for one hidden matrix of DeepSeek-V3: width \(n = 7{,}168\), initial standard deviation \(\sigma = 0.006\), peak \(\eta = 2.2\times10^{-4}\).</p>
 <ul>
-<li><b>Entry by entry.</b> A weight of typical size 0.006 moves by 0.00022. That is 3.7% in one step.</li>
-<li><b>As a matrix.</b> The layer starts with spectral norm \(\|W\|_{\mathrm{op}} \approx 2\sigma\sqrt n \approx 1.0\). The update \(\eta\,\mathrm{sign}(G)\) has spectral norm between \(2\eta\sqrt n \approx 0.04\), if the signs look random, and \(\eta n \approx 1.6\), if they are rank one. Transformer gradients are close to low rank,<a class="src" href="#sources">Muon</a> so the update can sit well above the bottom of that range. At the top, one step would exceed the layer's own size.</li>
+<li><b>Entrywise.</b> A weight of typical magnitude 0.006 changes by 0.00022. That is 3.7% in one step.</li>
+<li><b>As a matrix.</b> The layer starts with spectral norm \(\|W\|_{\mathrm{op}} \approx 2\sigma\sqrt n \approx 1.0\). The update \(\eta\,\mathrm{sign}(G)\) has spectral norm between \(2\eta\sqrt n \approx 0.04\), if the signs are independent, and \(\eta n \approx 1.6\), if \(\mathrm{sign}(G)\) has rank one. Transformer gradients are close to low rank,<a class="src" href="#sources">Muon</a> so the update can sit well above the bottom of that range. At the top of it, one step would exceed the spectral norm of the layer itself.</li>
 <li><b>The estimate.</b> At step 1, \(\hat v\) is a single squared sample. After 20 steps at \(\beta_2 = 0.95\) it is an average.</li>
 </ul>
 <p>A 2,000-step warm-up makes the first step 2,000 times smaller and lets the second-moment estimate fill in before steps are large. DeepSeek-V3 also grows its batch from 3,072 to 15,360 sequences over the first 469B tokens.<a class="src" href="#sources">V3</a> Near the end of a run the gradient is mostly noise, and a smaller step averages more of it, which is the usual argument for the decay. Experiment E3 tests the warm-up claim on a small model.</p>
@@ -491,11 +466,11 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 
 <h3>Signal through depth</h3>
 <div class="prose">
-<p>Take a layer \(y = \mathrm{relu}(Wx)\) with fan-in \(n\) and weights of variance \(\sigma_w^2\). Half the pre-activations survive the ReLU, so each layer multiplies the mean square of the signal by \(g^2 = \tfrac12 n\sigma_w^2\). He initialisation sets \(\sigma_w^2 = 2/n\) so that \(g = 1\). Miss by 10% and 61 layers turn it into a factor of 334, or 0.0016 the other way. Gradients flowing back obey the same product.</p>
-<p>Two changes make depth forgiving. A residual connection adds each layer's output to a running stream instead of replacing it. Normalising the input of each branch makes the branch's output size independent of the stream's. Together the stream grows like \(\sqrt{1+L\,g^2}\): a square root in depth instead of an exponential, with \(g\) demoted from a base to a slope.</p>
+<p>Take a layer \(y = \mathrm{relu}(Wx)\) with fan-in \(n\) and weights of variance \(\sigma_w^2\). For pre-activations symmetric about zero the ReLU passes half of them, so each layer multiplies the mean square of the activations by \(g^2 = \tfrac12 n\sigma_w^2\). He initialisation sets \(\sigma_w^2 = 2/n\) so that \(g = 1\). Miss by 10% and 61 layers turn it into a factor of 334, or 0.0016 the other way. Gradients flowing back obey the same product.</p>
+<p>Two changes make depth forgiving. A residual connection adds each layer's output to a running stream instead of replacing it. Normalising the input of each branch makes the norm of the branch's output independent of the norm of the stream. Together the stream grows like \(\sqrt{1+L\,g^2}\): a square root in depth instead of an exponential, with \(g\) entering as a coefficient and not as the base of a power.</p>
 </div>
 <figure class="fig">
-<h4>Activation size by layer, at initialisation</h4>
+<h4>RMS activation by layer, at initialisation</h4>
 <div class="ctl">
 <label>Gain g (1 = He initialisation) <output id="dp-gain-o">1.10</output><input type="range" id="dp-gain" min="0.7" max="1.4" step="0.01" value="1.1"></label>
 <label>Depth <output id="dp-depth-o">61</output><input type="range" id="dp-depth" min="8" max="120" step="1" value="61"></label>
@@ -522,7 +497,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <rect class="bx" x="455" y="24" width="90" height="32" rx="4"/><text class="lbl" x="500" y="44" text-anchor="middle">MLP or MoE</text>
 <circle class="bx" cx="570" cy="100" r="9"/><path class="wire" d="M565 100H575M570 95V105"/>
 </svg>
-<figcaption>The stream is never transformed, only added to. Each branch sees a unit-size input whatever the stream has grown to.</figcaption>
+<figcaption>The stream is never transformed, only added to. Each branch receives an input of unit RMS, whatever the norm of the stream.</figcaption>
 </figure>
 <p class="atscale"><b>At scale</b> DeepSeek-V3 initialises at standard deviation 0.006 for width 7,168 and clips the gradient norm at 1.0. It reports no irrecoverable loss spike in 14.8T tokens.<a class="src" href="#sources">V3</a></p>
 
@@ -551,12 +526,12 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </div>
 <div class="bits" id="fl-out" aria-live="polite"></div>
 <div class="bitkey"><span><i style="background:color-mix(in srgb,var(--s2) 30%,var(--panel))"></i>sign</span><span><i style="background:color-mix(in srgb,var(--s1) 28%,var(--panel))"></i>exponent</span><span><i style="background:var(--paper)"></i>fraction</span></div>
-<figcaption>1.00022 is a weight of 1 after one update at DeepSeek-V3's peak rate. 70000 overflows FP16. 1e-12 is a squared gradient of 1e-6, the kind of number Adam's second moment holds.</figcaption>
+<figcaption>1.00022 is a weight of 1 after one update at DeepSeek-V3's peak rate. 70000 overflows FP16. 1e-12 is a squared gradient of 1e-6, a typical value of Adam's second moment.</figcaption>
 </figure>
 <figure class="fig">
 <h4>Does an update survive?</h4>
 <div class="ctl">
-<label>Update size added to a weight of 1.0 <output id="fl-lr-o">2.2e-4</output><input type="range" id="fl-lr" min="-6" max="-1" step="0.02" value="-3.66"></label>
+<label>Magnitude of the update added to a weight of 1.0 <output id="fl-lr-o">2.2e-4</output><input type="range" id="fl-lr" min="-6" max="-1" step="0.02" value="-3.66"></label>
 </div>
 <div class="verdict" id="fl-lost" aria-live="polite"></div>
 <figcaption>An addition smaller than half the spacing between neighbouring floats is rounded away.</figcaption>
@@ -576,7 +551,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <h2>A router, and why it must stay balanced</h2>
 </header>
 <div class="prose">
-<p>A mixture-of-experts layer replaces one feed-forward block with many. A small linear router scores every expert for each token, the top \(k\) run, and their outputs are mixed by the router's weights. Parameters stored and parameters used come apart: 671B against 37B in DeepSeek-V3, 1.04T against 32.6B in Kimi K2, 1.1T against 55B in Amazon's Ergo.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a><a class="src" href="#sources">Ergo</a></p>
+<p>A mixture-of-experts layer replaces one feed-forward block with many. For each token a linear router computes a score for every expert, the \(k\) experts with the highest scores are evaluated, and their outputs are combined with the router's gate weights. Parameters stored and parameters used come apart: 671B against 37B in DeepSeek-V3, 1.04T against 32.6B in Kimi K2, 1.1T against 55B in Amazon's Ergo.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a><a class="src" href="#sources">Ergo</a></p>
 </div>
 <figure class="fig dia wide">
 <svg viewBox="0 0 640 196" role="img" aria-label="An MoE layer: a router scores all experts for a token, only the top-scoring few run, and their outputs are summed with the router's weights. A shared expert always runs.">
@@ -708,7 +683,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 
 <h3>Why Muon cares how the model is cut</h3>
 <div class="prose">
-<p>AdamW updates each number on its own, so its state can be cut any way the weights are. Newton–Schulz needs a whole matrix. Under tensor parallelism, or with optimiser state sharded across data-parallel ranks, no GPU has one. The implementations either gather the matrix first, or assign whole layers to single ranks.<a class="src" href="#sources">NV</a><a class="src" href="#sources">Moon</a></p>
+<p>AdamW's update is elementwise, so its state can be partitioned in the same way as the weights. Newton–Schulz needs a whole matrix. Under tensor parallelism, or with optimiser state sharded across data-parallel ranks, no GPU has one. The implementations either gather the matrix first, or assign whole layers to single ranks.<a class="src" href="#sources">NV</a><a class="src" href="#sources">Moon</a></p>
 </div>
 
 <h3>Checkpoints</h3>
@@ -1443,7 +1418,7 @@ const FN = (() => {
   }
 
   // One parameter on a parabola: the first SGD steps for a chosen learning rate x curvature.
-  const STEP_WORDS = { walks: 'walks down one side', lands: 'lands in one step', swaps: 'swaps sides, closes in', bounces: 'bounces for ever', grows: 'grows: diverges' };
+  const STEP_WORDS = { walks: 'converges monotonically', lands: 'converges in one step', swaps: 'converges, alternating in sign', bounces: 'oscillates, no convergence', grows: 'diverges' };
   function drawStep() {
     const host = $('#fig-step'), a = val('st-a'), r = FN.sgd1d(a, 10, 12);
     out('st-a-o', a.toFixed(2));
@@ -1451,7 +1426,7 @@ const FN = (() => {
     const sx = (v) => ml + (v + X) / (2 * X) * (W - ml - mr), sy = (v) => mt + (1 - v / Lmax) * (Ht - mt - mb);
     host.textContent = '';
     const fmt = (v) => (Math.abs(v) >= 1000 ? num(v, 2) : String(+v.toFixed(2))).replace('-', '−');
-    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `SGD on a parabola with learning rate times curvature ${a.toFixed(2)}: each step multiplies theta by ${fmt(r.factor)}; it ${STEP_WORDS[r.verdict]}.` });
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `SGD iterates on a quadratic with learning rate times curvature ${a.toFixed(2)}: ratio per step ${fmt(r.factor)}; the sequence ${STEP_WORDS[r.verdict]}.` });
     svg.append(S('defs', null, S('clipPath', { id: 'clip-step' }, S('rect', { x: ml, y: mt - 8, width: W - ml - mr, height: Ht - mt - mb + 8 }))));
     svg.append(S('line', { class: 'g-axis', x1: ml, x2: W - mr, y1: sy(0), y2: sy(0) }));
     let d = ''; for (let i = 0; i <= 96; i++) { const th = -X + i * 2 * X / 96; d += (i ? 'L' : 'M') + sx(th).toFixed(1) + ' ' + sy(0.5 * th * th).toFixed(1); }
@@ -1461,7 +1436,7 @@ const FN = (() => {
     pts.forEach((q, i) => { if (Math.abs(q[2]) <= X) svg.append(S('circle', { class: 'dot ' + (i ? 'f2' : 'fm'), cx: q[0].toFixed(1), cy: q[1].toFixed(1), r: i ? 3.5 : 4.5 })); });
     svg.append(S('path', { d: `M${sx(0) - 5} ${sy(0)}H${sx(0) + 5}M${sx(0)} ${sy(0) - 5}V${sy(0) + 5}`, style: 'stroke:var(--ink);stroke-width:1.5;fill:none' }));
     svg.append(S('text', { x: sx(10) + 9, y: sy(50) + 4, class: 'lbl halo' }, 'start'));
-    for (const [v, t] of [[-10, 'θ = −10'], [0, 'minimum, θ = 0'], [10, 'θ = 10']]) {
+    for (const [v, t] of [[-10, 'θ = −10'], [0, 'minimiser, θ = 0'], [10, 'θ = 10']]) {
       svg.append(S('line', { class: 'g-axis', x1: sx(v), x2: sx(v), y1: sy(0), y2: sy(0) + 5 }));
       svg.append(S('text', { x: sx(v), y: sy(0) + 19, 'text-anchor': 'middle' }, t));
     }
@@ -1480,7 +1455,7 @@ const FN = (() => {
     const host = $('#fig-race'), W = widthOf(host, 480), Ht = Math.round(W * 0.62), k = W / 10.8, cx = W / 2, cy = Ht / 2;
     host.textContent = '';
     legend(host, [{ cls: 's1', name: 'Adam' }, { cls: 's2', name: 'SGD' }]);
-    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `Paths of Adam and SGD on a valley with condition number ${kappa} rotated ${deg} degrees.` });
+    const svg = S('svg', { viewBox: `0 0 ${W} ${Ht}`, role: 'img', 'aria-label': `Paths of Adam and SGD on a quadratic with condition number ${kappa}, eigenvectors rotated ${deg} degrees.` });
     const world = S('g', { transform: `translate(${cx} ${cy}) scale(${k} ${-k})` });
     const f0 = r.sgd.loss[0], lv = S('g', { transform: `rotate(${deg})` });
     for (const q of [1, 0.45, 0.16, 0.04, 0.008]) lv.append(S('ellipse', { cx: 0, cy: 0, rx: Math.sqrt(2 * f0 * q), ry: Math.sqrt(2 * f0 * q / kappa), fill: 'none', class: 'g-axis', 'vector-effect': 'non-scaling-stroke' }));
@@ -1490,7 +1465,7 @@ const FN = (() => {
     svg.append(S('defs', null, S('clipPath', { id: 'race-clip' }, S('rect', { x: 0, y: 0, width: W, height: Ht }))), S('g', { 'clip-path': 'url(#race-clip)' }, world));
     const sp = [cx + r.start[0] * k, cy - r.start[1] * k];
     svg.append(S('circle', { class: 'dot fm', cx: sp[0], cy: sp[1], r: 4 }), S('text', { class: 'lbl', x: sp[0], y: sp[1] - 9, 'text-anchor': 'middle' }, 'start'));
-    svg.append(S('path', { d: `M${cx - 5} ${cy}H${cx + 5}M${cx} ${cy - 5}V${cy + 5}`, style: 'stroke:var(--ink);stroke-width:1.5;fill:none' }), S('text', { class: 'lbl', x: cx, y: Ht - 6, 'text-anchor': 'middle' }, 'the cross marks the minimum'));
+    svg.append(S('path', { d: `M${cx - 5} ${cy}H${cx + 5}M${cx} ${cy - 5}V${cy + 5}`, style: 'stroke:var(--ink);stroke-width:1.5;fill:none' }), S('text', { class: 'lbl', x: cx, y: Ht - 6, 'text-anchor': 'middle' }, 'the cross marks the minimiser'));
     host.append(svg);
     const x = Array.from({ length: 201 }, (_, i) => i), rel = (m) => r[m].loss.map((v) => v / f0);
     lineChart($('#fig-race-loss'), { h: Math.max(220, Ht), ml: 50, label: 'Loss relative to the start, by step, log scale.', xLabel: 'step', yLabel: 'loss ÷ starting loss', xName: 'step', yLog: true, yDomain: [1e-10, 1], yTicks: [1, 1e-2, 1e-4, 1e-6, 1e-8, 1e-10],
@@ -1501,13 +1476,13 @@ const FN = (() => {
     out('ad-snr-o', snr.toFixed(2)); out('ad-b1-o', b1.toFixed(2)); out('ad-b2-o', b2.toFixed(3));
     const t = FN.adamTrace({ snr, b1, b2, steps: 200 }), x = t.g.map((_, i) => i + 1);
     lineChart($('#fig-adam'), { h: 240, label: 'Gradient samples with Adam\'s two running averages.', xLabel: 'step', xName: 'step', yDomain: [-3.5, 6.5],
-      series: [{ name: 'gradient gₜ', cls: 'sm', thin: true, x, y: t.g }, { name: 'm̂ (mean)', cls: 's1', x, y: t.mh }, { name: '√v̂ (size)', cls: 's2', x, y: t.sv }] });
+      series: [{ name: 'gradient gₜ', cls: 'sm', thin: true, x, y: t.g }, { name: 'm̂ (first moment)', cls: 's1', x, y: t.mh }, { name: '√v̂ (root second moment)', cls: 's2', x, y: t.sv }] });
     const long = FN.adamTrace({ snr, b1, b2, steps: 4000 });
     out('ad-meas', long.meanRatio.toFixed(2)); out('ad-pred', long.predicted.toFixed(2));
   }
   function drawDecay() {
     const x = []; for (let e = -3; e <= 1.0001; e += 0.05) x.push(Math.pow(10, e));
-    lineChart($('#fig-decay'), { h: 230, label: 'Weight decay received per step against the gradient size of the weight.', xLabel: 'gradient RMS of the weight', xName: 'gradient RMS', yLabel: 'shrink per step ÷ ηλ', xLog: true, yLog: true, xDomain: [1e-3, 10], yDomain: [0.1, 1000],
+    lineChart($('#fig-decay'), { h: 230, label: 'Weight decay per step against the RMS of the gradient of the weight.', xLabel: 'gradient RMS of the weight', xName: 'gradient RMS', yLabel: 'decay per step ÷ ηλ', xLog: true, yLog: true, xDomain: [1e-3, 10], yDomain: [0.1, 1000],
       series: [{ name: 'Adam with L2 in the loss', cls: 's2', x, y: x.map((v) => 1 / v) }, { name: 'AdamW', cls: 's1', x, y: x.map(() => 1) }] });
   }
   function drawMuon() {
@@ -1524,7 +1499,7 @@ const FN = (() => {
     svg.append(g, S('text', { class: 'lbl', x: cx, y: Ht - 22, 'text-anchor': 'middle' }, `σ₁ = ${s1.toFixed(2)}   σ₂ = ${s2.toFixed(2)}`), S('text', { x: cx, y: Ht - 6, 'text-anchor': 'middle' }, `before: σ₁ = ${(cond / f).toFixed(2)}   σ₂ = ${(1 / f).toFixed(2)}`));
     host.append(svg);
     const spec = FN.spectrum(16, p);
-    barChart($('#fig-spec'), { h: 290, label: 'Sixteen singular values before and after the iterations.', groupName: 'singular value', xLabel: 'singular value, largest first', yLabel: 'size', yDomain: [0, 1.25], ref: { y: 1, label: 'all equal to 1' },
+    barChart($('#fig-spec'), { h: 290, label: 'Sixteen singular values before and after the iterations.', groupName: 'singular value', xLabel: 'index, largest first', yLabel: 'singular value', yDomain: [0, 1.25], ref: { y: 1, label: 'all equal to 1' },
       series: [{ name: 'before', cls: 'sm' }, { name: `after ${kIt}`, cls: 's1' }], groups: spec.map((v, i) => ({ label: String(i + 1), values: [v, FN.nsIter(v, kIt)] })), yFmt: (v) => v.toFixed(2) });
   }
   function drawNsPoly() {
@@ -1695,8 +1670,8 @@ const FN = (() => {
     { id: 'E4', title: 'Muon against AdamW', ch: 'optimisers', where: 'Chapter 2', q: 'Does orthogonalising updates save steps on a small model?',
       predict: 'Muon reaches a given validation loss in fewer steps than AdamW. The margin on a model this small is uncertain; the published 2× is for models a hundred times larger.',
       ask: 'Experiment E4. Variant A: AdamW on everything. Variant B: Muon on the hidden 2D weight matrices (use torch.optim.Muon if this PyTorch has it, otherwise implement it from the PyTorch documentation: Nesterov momentum 0.95, five Newton-Schulz iterations with coefficients 3.4445, -4.7750, 2.0315, decoupled weight decay) and AdamW on embeddings, output head, gains and biases. Tune only the learning rate of each, over three values, and keep the best. Series: validation loss of the best A and best B. Numbers: steps for each to reach the best loss A achieves, and for one MLP weight in B at step 200 the ratio of largest to median singular value of the update before and after orthogonalisation.' },
-    { id: 'E5', title: 'Init gain and depth', ch: 'stability', where: 'Chapter 4', q: 'Does signal size follow gᴸ without normalisation?',
-      predict: 'Without normalisation or residuals, activation size by layer follows a straight line on a log scale with slope log g. With pre-norm residual blocks it barely moves with g.',
+    { id: 'E5', title: 'Init gain and depth', ch: 'stability', where: 'Chapter 4', q: 'Does the RMS activation follow gᴸ without normalisation?',
+      predict: 'Without normalisation or residuals, the RMS activation by layer follows a straight line on a log scale with slope log g. With pre-norm residual blocks it barely changes with g.',
       ask: 'Experiment E5. Build a 24-layer version of the model at width 128. Four variants at initialisation only, no training: weight init scaled by 0.7 and by 1.4, each as a plain stack (no residual connections, no normalisation) and as the normal pre-norm residual model. Push one batch through and record the RMS of the activations after every layer. Set y_log true. Series: RMS by layer for the four variants, x = layer. Numbers: fitted per-layer growth factor for each variant.' },
     { id: 'E6', title: 'Where sixteen bits break', ch: 'stability', where: 'Chapter 4', q: 'Can the weights themselves live in BF16?',
       predict: 'FP32 and BF16 autocast with FP32 master weights train alike. With the weights stored in BF16, most updates are rounded away and training stalls or crawls.',

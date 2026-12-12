@@ -149,7 +149,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <li><b>Tokens per update.</b> Batch × context = 15,360 × 4,096 ≈ 63 million tokens. Kimi K2 held a constant 67 million.<a class="src" href="#sources">K2</a></li>
 <li><b>Updates.</b> 14.8T tokens at that batch is 235,000 updates; the smaller batches at the start bring it to about 243,000. A corpus this size is typically read about once.</li>
 <li><b>Compute.</b> About \(6ND\) floating-point operations for \(N\) active parameters and \(D\) tokens. For a mixture of experts \(N\) is the 37B a token touches, not the 671B stored: \(6 \times 37\text{B} \times 14.8\text{T} \approx 3.3\times10^{24}\).</li>
-<li><b>Throughput.</b> The run reports 2.664M GPU-hours for pre-training.<a class="src" href="#sources">V3</a> Dividing gives 343 TFLOP/s achieved per H800.</li>
+<li><b>Throughput.</b> The run reports 2.664M GPU-hours for pre-training.<a class="src" href="#sources">V3</a> Dividing gives 343 TFLOP/s achieved per H800. That is 35% of the card's published peak of 989.5, a share called model FLOPs utilisation, or MFU.</li>
 </ul>
 </div>
 <figure class="fig">
@@ -158,25 +158,36 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <label>Active parameters (billions)<input type="number" id="c1-n" value="37" min="0.01" step="0.1"></label>
 <label>Tokens (trillions)<input type="number" id="c1-d" value="14.8" min="0.001" step="0.1"></label>
 <label>GPUs<input type="number" id="c1-g" value="2048" min="1" step="1"></label>
-<label>Achieved TFLOP/s per GPU<input type="number" id="c1-r" value="343" min="1" step="1"></label>
+<label>GPU and its published peak<select id="c1-gpu"><option value="989.5" selected>H100/H800 989.5</option><option value="2500">Blackwell 2,500</option><option value="custom">Other</option></select></label>
+<label>Peak TFLOP/s per GPU<input type="number" id="c1-peak" value="989.5" min="1" step="0.5"></label>
+<label>MFU (%)<input type="number" id="c1-mfu" value="34.62" min="0.1" max="100" step="0.01"></label>
 <label>Tokens per update, run average (millions)<input type="number" id="c1-b" value="61" min="0.01" step="0.1"></label>
 </div>
 <div class="btns" role="group" aria-label="Presets">
 <button type="button" data-c1="v3">DeepSeek-V3 as reported</button>
-<button type="button" data-c1="k2">Kimi K2 tokens on 256 GB300</button>
+<button type="button" data-c1="ergo">What if: a model the size of Ergo</button>
 </div>
 <div class="read" aria-live="polite">
 <div>Total compute<b id="c1-flops">–</b></div>
+<div>Achieved per GPU<b id="c1-ach">–</b></div>
 <div>Wall-clock<b id="c1-days">–</b></div>
 <div>GPU-hours<b id="c1-gpuh">–</b></div>
 <div>Updates<b id="c1-steps">–</b></div>
 </div>
-<figcaption id="c1-note">The first preset reproduces the report: 2,048 GPUs and under two months. The second is a what-if: K2's 15.5T tokens and 32.6B active parameters<a class="src" href="#sources">K2</a> at the 1,051 TFLOP/s per GPU that NVIDIA measured for K2 on 256 GB300 GPUs.<a class="src" href="#sources">NV</a> Moonshot has not published its own cluster.</figcaption>
+<figcaption id="c1-note">The first preset reproduces the report: 2,048 H800s for under two months, at 35% MFU. The second is a what-if for a model the size of Amazon's Ergo, which has 55B active parameters.<a class="src" href="#sources">Ergo</a> Amazon has not published Ergo's training tokens or its cluster, so the rest is borrowed: 15T tokens, between the 14.8T and 15.5T of the two published runs; DeepSeek-V3's batch and its 2,048 GPUs, swapped for Blackwell; and the 42% MFU that NVIDIA measured for Kimi K2 on GB300, which is 1,051 of 2,500 TFLOP/s.<a class="src" href="#sources">NV</a> Change the GPU count or the MFU to try your own cluster.</figcaption>
 </figure>
 <div class="math">
 <h4>Where 6ND comes from</h4>
 <p>A layer \(y = Wx\) with \(n\) weights costs \(n\) multiply-adds, so \(2n\) FLOPs per token going forward. Going back, the layer computes two products of the same size, \(\partial L/\partial x = W^\top \delta\) and \(\partial L/\partial W = \delta x^\top\), so \(4n\). Summed over layers, \(6N\) per token.</p>
-<p>The rule ignores attention's own arithmetic and the embedding lookups, which is a small error at a 4K context. It counts only arithmetic that was needed: the gap between 343 TFLOP/s and the card's peak is the utilisation.</p>
+<p>The rule ignores attention's own arithmetic and the embedding lookups, which is a small error at a 4K context. It counts only the arithmetic the model needs, which is why the rate it gives sits well under the card's peak.</p>
+</div>
+<div class="math">
+<h4>Peak, and the share of it a run uses</h4>
+<p>A GPU's data sheet gives a peak rate of arithmetic. Model FLOPs utilisation, MFU, is the share of that peak that goes into arithmetic the model needs.<a class="src" href="#sources">PaLM</a> Achieved means the \(6ND\) count divided by the GPU-seconds the run took; peak is the published figure.</p>
+<p>\[ \text{MFU}=\frac{\text{achieved FLOP/s}}{\text{peak FLOP/s}} \]</p>
+<p>\[ \text{time}=\frac{6ND}{\text{GPUs}\times\text{peak}\times\text{MFU}} \]</p>
+<p>The peak used here is the one for 16-bit matrix multiplies without sparsity. NVIDIA lists the H100 at 1,979 TFLOP/s with sparsity and half of that without, so 989.5.<a class="src" href="#sources">H100</a> A Blackwell GPU in a GB200 or GB300 rack comes to 2,500: the rack's 72 GPUs are listed at 360 PFLOP/s with sparsity, and half of that without.<a class="src" href="#sources">GB</a> NVIDIA publishes no figure for the H800. Press reports describe it as an H100 with the chip-to-chip transfer rate halved, so the H100's figure stands in.<a class="src" href="#sources">H800</a></p>
+<p>The choice of peak changes the answer. DeepSeek-V3 ran its matrix multiplies in FP8, where the peak is twice as high, and against that peak the same run is 17%. NVIDIA's guidance is to use the figure without sparsity. It reports its best-tuned LLM training runs at 30 to 40% and its fleet average at 17%, measured with a telemetry stand-in for MFU.<a class="src" href="#sources">TFU</a></p>
 </div>
 </div></section>
 
@@ -524,7 +535,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <h2>A router, and why it must stay balanced</h2>
 </header>
 <div class="prose">
-<p>A mixture-of-experts layer replaces one feed-forward block with many. A small linear router scores every expert for each token, the top \(k\) run, and their outputs are mixed by the router's weights. Parameters stored and parameters used come apart: 671B against 37B in DeepSeek-V3, 1.04T against 32.6B in Kimi K2.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a></p>
+<p>A mixture-of-experts layer replaces one feed-forward block with many. A small linear router scores every expert for each token, the top \(k\) run, and their outputs are mixed by the router's weights. Parameters stored and parameters used come apart: 671B against 37B in DeepSeek-V3, 1.04T against 32.6B in Kimi K2, 1.1T against 55B in Amazon's Ergo.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a><a class="src" href="#sources">Ergo</a></p>
 </div>
 <figure class="fig dia wide">
 <svg viewBox="0 0 640 196" role="img" aria-label="An MoE layer: a router scores all experts for a token, only the top-scoring few run, and their outputs are summed with the router's weights. A shared expert always runs.">
@@ -617,15 +628,15 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 </div>
 <div class="btns" role="group" aria-label="Presets">
 <button type="button" data-mem="v3">DeepSeek-V3 on 80 GB</button>
-<button type="button" data-mem="k2">Kimi K2 on 80 GB</button>
-<button type="button" data-mem="k2b">Kimi K2 on 180 GB</button>
+<button type="button" data-mem="ergo">Ergo on 80 GB</button>
+<button type="button" data-mem="ergob">Ergo on 180 GB</button>
 </div>
 <div class="read" aria-live="polite">
 <div>Bytes per parameter<b id="mem-bpp">–</b></div>
 <div>Training state<b id="mem-tb">–</b></div>
 <div>GPUs for one copy<b id="mem-gpus">–</b></div>
 </div>
-<figcaption>State only. Activations for the batch and framework overhead come out of the remaining share. Parameter counts from the two reports.<a class="src" href="#sources">V3</a><a class="src" href="#sources">K2</a></figcaption>
+<figcaption>State only. Activations for the batch and framework overhead come out of the remaining share. Parameter counts are DeepSeek-V3's 671B and Ergo's 1.1T.<a class="src" href="#sources">V3</a><a class="src" href="#sources">Ergo</a> How Ergo was actually stored during training is not published; the bytes per parameter are the ones chosen above.</figcaption>
 </figure>
 
 <h3>Five ways to cut</h3>
@@ -679,7 +690,7 @@ details.tbl th,details.tbl td{padding:3px 14px 3px 0;text-align:right;border-bot
 <div>Best interval<b id="ck-tau">–</b></div>
 <div>Run time lost<b id="ck-waste">–</b></div>
 </div>
-<figcaption>The failure rate and write time are assumptions to move, not measurements from any run.</figcaption>
+<figcaption>The failure rate and write time are assumptions to move, not measurements from any run. One reported figure for scale: Amazon says Ergo's pre-training reached 96% goodput, which leaves 4% for everything that was not useful training.<a class="src" href="#sources">Ergo</a></figcaption>
 </figure>
 </div></section>
 
@@ -787,6 +798,12 @@ Rules
 <li><span class="src">PT</span>PyTorch documentation, <a href="https://docs.pytorch.org/docs/main/generated/torch.optim.Muon.html">torch.optim.Muon</a>.</li>
 <li><span class="src">NV</span>NVIDIA Developer Blog, <a href="https://developer.nvidia.com/blog/advancing-emerging-optimizers-for-accelerated-llm-training-with-nvidia-megatron/">Advancing Emerging Optimizers for Accelerated LLM Training with NVIDIA Megatron</a>, April 2026.</li>
 <li><span class="src">Sw</span>Fedus, Zoph and Shazeer, <a href="https://arxiv.org/abs/2101.03961">Switch Transformers</a>, 2021.</li>
+<li><span class="src">Ergo</span>Amazon, <a href="https://www.aboutamazon.com/amazon-ergo">Introducing Amazon Ergo</a>, December 2026.</li>
+<li><span class="src">PaLM</span>Chowdhery et al., <a href="https://arxiv.org/abs/2204.02311">PaLM: Scaling Language Modeling with Pathways</a>, 2022. Defines model FLOPs utilisation.</li>
+<li><span class="src">H100</span>NVIDIA, <a href="https://www.nvidia.com/en-us/data-center/h100/">H100 GPU</a>, product page and data sheet.</li>
+<li><span class="src">GB</span>NVIDIA, <a href="https://www.nvidia.com/en-us/data-center/gb200-nvl72/">GB200 NVL72</a> and <a href="https://www.nvidia.com/en-us/data-center/gb300-nvl72/">GB300 NVL72</a>, product pages.</li>
+<li><span class="src">H800</span>Tom's Hardware, relaying a Reuters report, on <a href="https://www.tomshardware.com/news/nvidia-gimps-h100-hopper-gpu-to-sell-as-h800-to-china">the H800 as a modified H100</a>, 2023.</li>
+<li><span class="src">TFU</span>NVIDIA Developer Blog, <a href="https://developer.nvidia.com/blog/measure-gpu-compute-efficiency-at-scale-with-nvidia-tensor-flop-utilization/">Measure GPU Compute Efficiency at Scale with NVIDIA Tensor Flop Utilization</a>, December 2026.</li>
 <li><span class="src">Hess</span>Zhang et al., <a href="https://arxiv.org/abs/2402.16788">Why Transformers Need Adam: A Hessian Perspective</a>, NeurIPS 2024. Cited from its abstract.</li>
 <li>Background for the derivations: <a href="https://arxiv.org/abs/1412.6980">Adam</a> (Kingma and Ba), <a href="https://arxiv.org/abs/1711.05101">AdamW</a> (Loshchilov and Hutter), <a href="https://arxiv.org/abs/2001.08361">the 6ND rule</a> (Kaplan et al.), <a href="https://arxiv.org/abs/1502.01852">He initialisation</a>, <a href="https://arxiv.org/abs/1910.07467">RMSNorm</a> (Zhang and Sennrich), <a href="https://arxiv.org/abs/1811.06965">GPipe</a> (Huang et al.), <a href="https://arxiv.org/abs/1910.02054">ZeRO</a> (Rajbhandari et al.).</li>
 </ul>
@@ -861,6 +878,14 @@ const FN = (() => {
   }
   // Training time from the 6*N*D rule. N active params, D tokens, G GPUs, R achieved FLOP/s per GPU.
   function trainDays(N, D, G, R) { return 6 * N * D / (G * R * 86400); }
+  // Published peak rates used for MFU, in TFLOP/s per GPU: 16-bit (BF16/FP16) tensor-core matrix multiplies WITHOUT sparsity.
+  //   H100 SXM: NVIDIA lists 1,979 with sparsity; the data sheet says figures are one half without it.
+  //   Blackwell in a GB200 / GB300 NVL72 rack: 360 PFLOP/s for 72 GPUs with sparsity; dense is one half.
+  const PEAK = { h100: 1979 / 2, blackwell: 360000 / 72 / 2, h100fp8: 3958 / 2 };
+  // Model FLOP/s per GPU (in TFLOP/s) implied by a reported run: 6ND over the GPU-seconds it took.
+  function achievedTflops(N, D, gpuHours) { return 6 * N * D / (gpuHours * 3600) / 1e12; }
+  // Model FLOPs utilisation: achieved model FLOP/s over the hardware's published peak.
+  function mfu(achieved, peak) { return achieved / peak; }
 
   // ---------- chapter 2: optimisers ----------
   // Three optimisers on f(p) = 1/2 p^T A p, A = R diag(1, kappa) R^T. Returns paths and losses.
@@ -1058,7 +1083,7 @@ const FN = (() => {
   // radial curvature R^2/(R^2-r^2)^1.5 over tangential curvature 1/sqrt(R^2-r^2).
   function hemiKappa(rho) { return 1 / (1 - rho * rho); }
 
-  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, race, sgdFactors, hemiKappa, adamTrace, NS, nsStep, nsIter, spectrum,
+  return { rng, gauss, V3, v3LR, v3Batch, v3Steps, K2, k2LR, cosineLR, trainDays, PEAK, achievedTflops, mfu, race, sgdFactors, hemiKappa, adamTrace, NS, nsStep, nsIter, spectrum,
     depthSignal, toF32, toBF16, toF16, FORMATS, ulp, moeInit, moeLoad, biasStep, gpusForState, pipeline, youngDaly };
 })();
 </script>
@@ -1321,16 +1346,23 @@ const FN = (() => {
 
   // ---------- chapter 1 ----------
   function runCalc() {
-    const N = val('c1-n') * 1e9, D = val('c1-d') * 1e12, G = val('c1-g'), R = val('c1-r') * 1e12, B = val('c1-b') * 1e6;
-    if (![N, D, G, R, B].every((v) => v > 0)) { for (const id of ['c1-flops', 'c1-days', 'c1-gpuh', 'c1-steps']) out(id, '–'); return; }
-    const days = FN.trainDays(N, D, G, R);
-    out('c1-flops', num(6 * N * D, 2) + ' FLOPs'); out('c1-days', days >= 2 ? num(days, 3) + ' days' : num(days * 24, 3) + ' hours');
+    const N = val('c1-n') * 1e9, D = val('c1-d') * 1e12, G = val('c1-g'), peak = val('c1-peak'), mfu = val('c1-mfu') / 100, B = val('c1-b') * 1e6;
+    if (![N, D, G, peak, mfu, B].every((v) => v > 0) || mfu > 1) { for (const id of ['c1-flops', 'c1-ach', 'c1-days', 'c1-gpuh', 'c1-steps']) out(id, '–'); return; }
+    const days = FN.trainDays(N, D, G, peak * mfu * 1e12);   // achieved rate = published peak x MFU
+    out('c1-flops', num(6 * N * D, 3) + ' FLOPs'); out('c1-ach', commas(peak * mfu) + ' TFLOP/s');
+    out('c1-days', days >= 2 ? num(days, 3) + ' days' : num(days * 24, 3) + ' hours');
     out('c1-gpuh', num(days * 24 * G / 1e6, 3) + 'M'); out('c1-steps', commas(D / B));
   }
   function initRun() {
-    bind(['c1-n', 'c1-d', 'c1-g', 'c1-r', 'c1-b'], runCalc);
-    const P = { v3: [37, 14.8, 2048, 343, 61], k2: [32.6, 15.5, 256, 1051, 67] };
-    for (const b of $$('[data-c1]')) b.addEventListener('click', () => { ['c1-n', 'c1-d', 'c1-g', 'c1-r', 'c1-b'].forEach((id, i) => { document.getElementById(id).value = P[b.dataset.c1][i]; }); runCalc(); });
+    const gpu = $('#c1-gpu'), peak = $('#c1-peak');
+    // the list holds published peaks; typing a different peak switches it to "Other"
+    const syncGpu = () => { const m = [...gpu.options].find((o) => o.value !== 'custom' && parseFloat(o.value) === parseFloat(peak.value)); gpu.value = m ? m.value : 'custom'; };
+    gpu.addEventListener('change', () => { if (gpu.value !== 'custom') peak.value = gpu.value; runCalc(); });
+    peak.addEventListener('input', syncGpu);
+    bind(['c1-n', 'c1-d', 'c1-g', 'c1-peak', 'c1-mfu', 'c1-b'], runCalc);
+    // [active params (B), tokens (T), GPUs, peak TFLOP/s, MFU %, tokens per update (M)]
+    const P = { v3: [37, 14.8, 2048, FN.PEAK.h100, 34.62, 61], ergo: [55, 15, 2048, FN.PEAK.blackwell, 42, 63] };
+    for (const b of $$('[data-c1]')) b.addEventListener('click', () => { ['c1-n', 'c1-d', 'c1-g', 'c1-peak', 'c1-mfu', 'c1-b'].forEach((id, i) => { document.getElementById(id).value = P[b.dataset.c1][i]; }); syncGpu(); runCalc(); });
   }
 
   // ---------- chapter 2 ----------
@@ -1510,7 +1542,7 @@ const FN = (() => {
   }
   function initMem() {
     bind(['mem-p', 'mem-w', 'mem-g', 'mem-o', 'mem-gb', 'mem-use'], memCalc);
-    const P = { v3: [671, 80], k2: [1040, 80], k2b: [1040, 180] };
+    const P = { v3: [671, 80], ergo: [1100, 80], ergob: [1100, 180] };
     for (const b of $$('[data-mem]')) b.addEventListener('click', () => { $('#mem-p').value = P[b.dataset.mem][0]; $('#mem-gb').value = P[b.dataset.mem][1]; memCalc(); });
   }
   const CUTS = {
